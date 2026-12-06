@@ -1,0 +1,281 @@
+/**
+ * Ingest runs (src/ingest/ingest.ts) against an in-memory store: sync and
+ * reconcile with the Data API and with the key-free RSS feed, idempotency,
+ * and how a run is recorded, including when it fails.
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { Chapter } from "../src/ingest/chapters.js";
+import type { UnavailableReason } from "../src/ingest/eligibility.js";
+import {
+  runIngest,
+  startIngestRun,
+  type IngestContext,
+  type IngestCounts,
+  type IngestStore,
+  type VideoSnapshot,
+} from "../src/ingest/ingest.js";
+import type { YouTubeClient, YouTubeVideo } from "../src/ingest/youtube/client.js";
+import type { EmbedStatus, FeedVideo, YouTubeFeed } from "../src/ingest/youtube/feed.js";
+
+const CHANNEL = "UCchannel";
+const NOW = new Date("2026-12-07T03:00:00Z");
+
+/** The store as plain maps, with the same semantics the Postgres one has. */
+class MemoryStore implements IngestStore {
+  channels = new Map<string, { handle: string | null; title: string }>();
+  videos = new Map<string, VideoSnapshot & { lastSeenAt: Date }>();
+  sections = new Map<string, Chapter[]>();
+  runs: { id: string; kind: string; trigger: string; finished?: { counts: IngestCounts; error: string | null } }[] = [];
+  /** Course videos from outside the channel listing. */
+  courseVideoIds: string[] = [];
+
+  async upsertChannel(channel: { externalId: string; handle: string | null; title: string }) {
+    this.channels.set(channel.externalId, { handle: channel.handle, title: channel.title });
+  }
+  async knownVideoIds() {
+    return [...new Set([...this.videos.keys(), ...this.courseVideoIds])];
+  }
+  async saveVideo(_channel: string, video: VideoSnapshot, at: Date) {
+    const stored = this.videos.get(video.externalId);
+    this.videos.set(video.externalId, {
+      ...video,
+      durationSeconds: video.durationSeconds ?? stored?.durationSeconds ?? null,
+      kind: video.kind ?? stored?.kind ?? null,
+      lastSeenAt: at,
+    });
+  }
+  async markUnavailable(id: string, reason: UnavailableReason) {
+    const stored = this.videos.get(id);
+    if (stored) stored.availability = { available: false, reason };
+  }
+  async saveChapterSections(id: string, chapters: Chapter[]) {
+    this.sections.set(id, chapters);
+  }
+  async startRun(run: { kind: string; trigger: string }) {
+    if (this.runs.some((r) => !r.finished)) throw new Error("a run is already running");
+    const id = `run-${this.runs.length + 1}`;
+    this.runs.push({ id, ...run });
+    return id;
+  }
+  async finishRun(id: string, outcome: { counts: IngestCounts; error: string | null }) {
+    const run = this.runs.find((r) => r.id === id);
+    if (run) run.finished = outcome;
+  }
+}
+
+function apiVideo(id: string, overrides: Partial<YouTubeVideo> = {}): YouTubeVideo {
+  return {
+    id,
+    channelId: CHANNEL,
+    title: `Stream ${id}`,
+    description: "0:00 Intro\n5:00 Setup\n20:00 Deploy",
+    publishedAt: new Date("2026-12-01T18:00:00Z"),
+    durationSeconds: 3600,
+    thumbnailUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    kind: "live",
+    privacyStatus: "public",
+    embeddable: true,
+    uploadStatus: "processed",
+    liveBroadcastContent: "none",
+    ...overrides,
+  };
+}
+
+/** A Data API client serving `videos`; `listed` are the uploads playlist's ids. */
+function fakeApi(videos: YouTubeVideo[], listed = videos.map((v) => v.id)) {
+  const byId = new Map(videos.map((v) => [v.id, v]));
+  return {
+    getChannel: async () => ({ id: CHANNEL, handle: "@asklogai", title: "Asklog", uploadsPlaylistId: "UUchannel" }),
+    listPlaylistVideoIds: async () => listed,
+    getVideos: async (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []),
+  } as unknown as YouTubeClient;
+}
+
+function fakeFeed(videos: FeedVideo[], embed: Record<string, EmbedStatus> = {}) {
+  return {
+    getChannel: async () => ({ title: "Asklog", videos }),
+    embedStatus: async (id: string) => embed[id] ?? "embeddable",
+  } as unknown as YouTubeFeed;
+}
+
+function context(store: MemoryStore, youtube: YouTubeClient | null, feed = fakeFeed([])): IngestContext {
+  return { store, channelId: CHANNEL, youtube, feed, now: () => NOW };
+}
+
+const nightly = { kind: "reconcile", trigger: "nightly", triggeredBy: null } as const;
+const manualSync = { kind: "sync", trigger: "manual", triggeredBy: "user-1" } as const;
+
+describe("ingest with the Data API", () => {
+  it("stores the channel, its videos and their chapter sections", async () => {
+    const store = new MemoryStore();
+    const youtube = fakeApi([apiVideo("a"), apiVideo("b", { description: "no chapters" })]);
+
+    const { counts } = await runIngest(context(store, youtube), manualSync);
+
+    expect(counts).toEqual({ checked: 2, available: 2, unavailable: 0, sections: 3 });
+    expect(store.channels.get(CHANNEL)).toEqual({ handle: "@asklogai", title: "Asklog" });
+    expect(store.videos.get("a")?.durationSeconds).toBe(3600);
+    expect(store.videos.get("a")?.availability).toEqual({ available: true });
+    expect(store.videos.get("a")?.lastSeenAt).toEqual(NOW);
+    expect(store.sections.get("a")?.map((s) => [s.startSeconds, s.endSeconds, s.title])).toEqual([
+        [0, 300, "Intro"],
+        [300, 1200, "Setup"],
+        [1200, 3600, "Deploy"],
+      ]);
+    // A description without chapters clears stale chapter sections.
+    expect(store.sections.get("b")).toEqual([]);
+  });
+
+  it("is idempotent", async () => {
+    const store = new MemoryStore();
+    const youtube = fakeApi([apiVideo("a")]);
+
+    await runIngest(context(store, youtube), manualSync);
+    const first = structuredClone([...store.videos, ...store.sections]);
+    await runIngest(context(store, youtube), manualSync);
+
+    expect([...store.videos, ...store.sections]).toEqual(first);
+  });
+
+  it("stores unavailable videos with the reason, without sections", async () => {
+    const store = new MemoryStore();
+    const youtube = fakeApi([
+      apiVideo("off", { embeddable: false }),
+      apiVideo("soon", { liveBroadcastContent: "upcoming", durationSeconds: 0 }),
+    ]);
+
+    await runIngest(context(store, youtube), manualSync);
+
+    expect(store.videos.get("off")?.availability).toEqual({ available: false, reason: "not_embeddable" });
+    expect(store.videos.get("soon")?.availability).toEqual({ available: false, reason: "not_ready" });
+    // A scheduled stream's duration is unknown, not zero.
+    expect(store.videos.get("soon")?.durationSeconds).toBeNull();
+    expect(store.sections.size).toBe(0);
+  });
+
+  it("reconcile flags stored and course videos that went away or changed", async () => {
+    const store = new MemoryStore();
+    await runIngest(context(store, fakeApi([apiVideo("a"), apiVideo("b"), apiVideo("c")])), manualSync);
+    store.courseVideoIds = ["course-video"];
+
+    // "a" is still listed; "b" went private (gone for an API key); "c" went
+    // unlisted (left the playlist, still returned by id).
+    const later = fakeApi(
+      [apiVideo("a"), apiVideo("c", { privacyStatus: "unlisted" }), apiVideo("course-video", { channelId: "UCother" })],
+      ["a"],
+    );
+    const { counts } = await runIngest(context(store, later), nightly);
+
+    expect(counts.checked).toBe(4);
+    expect(store.videos.get("a")?.availability).toEqual({ available: true });
+    expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "removed" });
+    expect(store.videos.get("c")?.availability).toEqual({ available: false, reason: "unlisted" });
+    expect(store.videos.get("course-video")?.availability).toEqual({ available: false, reason: "other_channel" });
+  });
+
+  it("sync does not recheck videos outside the listing", async () => {
+    const store = new MemoryStore();
+    await runIngest(context(store, fakeApi([apiVideo("a"), apiVideo("b")])), manualSync);
+
+    await runIngest(context(store, fakeApi([apiVideo("a")], ["a"])), manualSync);
+
+    expect(store.videos.get("b")?.availability).toEqual({ available: true });
+  });
+});
+
+describe("ingest from the RSS feed (no API key)", () => {
+  const feedVideo = (id: string): FeedVideo => ({
+    id,
+    channelId: CHANNEL,
+    title: `Stream ${id}`,
+    description: "0:00 Intro\n5:00 Setup\n20:00 Deploy",
+    publishedAt: new Date("2026-12-01T18:00:00Z"),
+    thumbnailUrl: null,
+  });
+
+  it("stores the feed's videos with oEmbed's verdict and no sections", async () => {
+    const store = new MemoryStore();
+    const feed = fakeFeed([feedVideo("a"), feedVideo("b")], { b: "not_embeddable" });
+
+    const { counts } = await runIngest(context(store, null, feed), manualSync);
+
+    expect(counts).toEqual({ checked: 2, available: 1, unavailable: 1, sections: 0 });
+    expect(store.videos.get("a")?.availability).toEqual({ available: true });
+    expect(store.videos.get("a")?.durationSeconds).toBeNull();
+    expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "not_embeddable" });
+    expect(store.sections.size).toBe(0);
+  });
+
+  it("keeps what the Data API stored that the feed does not know", async () => {
+    const store = new MemoryStore();
+    await runIngest(context(store, fakeApi([apiVideo("a")])), manualSync);
+
+    await runIngest(context(store, null, fakeFeed([feedVideo("a")])), manualSync);
+
+    expect(store.videos.get("a")?.durationSeconds).toBe(3600);
+    expect(store.videos.get("a")?.kind).toBe("live");
+  });
+
+  it("reconcile flags stored videos oEmbed can no longer play", async () => {
+    const store = new MemoryStore();
+    await runIngest(context(store, null, fakeFeed([feedVideo("a"), feedVideo("b"), feedVideo("c")])), manualSync);
+
+    const later = fakeFeed([feedVideo("a")], { b: "removed", c: "embeddable" });
+    await runIngest(context(store, null, later), nightly);
+
+    expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "removed" });
+    expect(store.videos.get("c")?.availability).toEqual({ available: true });
+  });
+});
+
+describe("runs", () => {
+  it("startIngestRun returns the run id before the run finishes", async () => {
+    const store = new MemoryStore();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const youtube = fakeApi([apiVideo("a")]);
+    const slow = Object.assign(Object.create(youtube), {
+      getChannel: async () => {
+        await gate;
+        return youtube.getChannel(CHANNEL);
+      },
+    }) as YouTubeClient;
+
+    const runId = await startIngestRun(context(store, slow), manualSync);
+
+    expect(runId).toBe("run-1");
+    expect(store.runs[0]?.finished).toBeUndefined();
+    release();
+    await vi.waitFor(() => expect(store.runs[0]?.finished).toBeDefined());
+    expect(store.runs[0]?.finished).toEqual({
+      counts: { checked: 1, available: 1, unavailable: 0, sections: 3 },
+      error: null,
+    });
+  });
+
+  it("records a failed run's error and its counts so far", async () => {
+    const store = new MemoryStore();
+    const broken = {
+      getChannel: async () => {
+        throw new Error("YouTube API channels: 403 quotaExceeded: quota");
+      },
+    } as unknown as YouTubeClient;
+
+    await expect(runIngest(context(store, broken), nightly)).rejects.toThrow(/quotaExceeded/);
+
+    expect(store.runs[0]?.finished).toEqual({
+      counts: { checked: 0, available: 0, unavailable: 0, sections: 0 },
+      error: "YouTube API channels: 403 quotaExceeded: quota",
+    });
+  });
+
+  it("a background run's failure is recorded, not thrown", async () => {
+    const store = new MemoryStore();
+    const broken = { getChannel: async () => Promise.reject(new Error("down")) } as unknown as YouTubeClient;
+
+    await startIngestRun(context(store, broken), manualSync);
+    await vi.waitFor(() => expect(store.runs[0]?.finished).toBeDefined());
+
+    expect(store.runs[0]?.finished?.error).toBe("down");
+  });
+});
