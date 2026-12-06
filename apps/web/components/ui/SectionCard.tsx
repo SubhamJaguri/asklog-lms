@@ -24,35 +24,57 @@ interface SectionCardProps {
 /**
  * The search result: a section of a stream, never the whole stream. Thumbnail
  * with the section length, title, stream and date, level, the matched line,
- * the ribbon, Play from, topics and a link to the whole stream.
+ * the ribbon, Play from, topics and a link to the whole stream. On a phone
+ * the thumbnail runs full width with the range on it and the ribbon under it.
  */
 export function SectionCard({ section, quote, href, streamHref, topicHref, pickLabel }: SectionCardProps) {
   const { video } = section;
-  const length = formatTimecode(section.endSeconds - section.startSeconds);
+  const range = formatRange(section.startSeconds, section.endSeconds);
+  const left = (section.startSeconds / video.durationSeconds) * 100;
+  const width = ((section.endSeconds - section.startSeconds) / video.durationSeconds) * 100;
   return (
     <article className={styles.card}>
       <Link href={href} className={styles.thumbLink} tabIndex={-1} aria-hidden="true">
-        <VideoThumb youtubeId={video.externalId} badge={length} />
+        <VideoThumb
+          youtubeId={video.externalId}
+          badge={formatTimecode(section.endSeconds - section.startSeconds)}
+          badgeNarrow={range}
+          className={styles.thumb}
+        >
+          <span className={styles.miniTrack}>
+            <span style={{ left: `${left}%`, width: `max(${width}%, 10px)` }} />
+          </span>
+        </VideoThumb>
       </Link>
       <div className={styles.body}>
         {section.isPick && <PickBadge suffix={pickLabel} />}
         <h3 className={`${styles.title} t-h3`}>
           <Link href={href}>{section.title}</Link>
         </h3>
-        <p className={styles.meta}>
+        <p className={`${styles.meta} ${styles.wide}`}>
           <span className={styles.stream}>{streamName(video.title)}</span>
           <span className="t-mono c-3">{formatDate(video.publishedAt)}</span>
           <Level level={section.level} />
         </p>
-        {quote && <Quote quote={quote} />}
-        <SpanRibbon duration={video.durationSeconds} start={section.startSeconds} end={section.endSeconds} />
+        <p className={`${styles.meta} ${styles.narrow}`}>
+          {video.kind === "live" ? `Stream, ${streamModels(video.title)}` : "YouTube"} ·{" "}
+          {formatDate(video.publishedAt, { short: true })}
+        </p>
+        {quote && (
+          <div className={styles.quote}>
+            <Quote quote={quote} />
+          </div>
+        )}
+        <div className={styles.ribbon}>
+          <SpanRibbon duration={video.durationSeconds} start={section.startSeconds} end={section.endSeconds} />
+        </div>
         <div className={styles.actions}>
           <Button href={href} variant="amber" icon="play" className={styles.play}>
             Play from <ButtonTime>{formatTimecode(section.startSeconds)}</ButtonTime>
           </Button>
           <span className={`${styles.range} t-mono`}>
             <span className="sr-only">Section runs </span>
-            {formatRange(section.startSeconds, section.endSeconds)}
+            {range}
           </span>
           {section.topics.length > 0 && (
             <ul className={styles.topics} aria-label="Topics">
@@ -80,4 +102,10 @@ export function SectionCard({ section, quote, href, streamHref, topicHref, pickL
  */
 export function streamName(title: string): string {
   return (title.split(" | ")[0] ?? title).trim();
+}
+
+/** The models in a stream's title: "GPT Astra + Opus 5.5". */
+export function streamModels(title: string): string {
+  const suffix = title.split(" | ")[1];
+  return suffix ? suffix.replace(/\s*🔴\s*LIVE\s*$/u, "").trim() : streamName(title);
 }

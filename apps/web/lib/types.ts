@@ -48,3 +48,119 @@ export interface Quote {
 export type WatchState = "now" | "watched" | "unwatched";
 
 export type LessonState = "done" | "next" | "todo" | "unavailable";
+
+/** A topic with its category, for topic pages and the topic card in search. */
+export interface TopicSummary extends TopicRef {
+  description: string;
+  category: TopicRef;
+  sectionCount: number;
+  totalSeconds: number;
+}
+
+/** A category and its topics, for "Browse by topic". */
+export interface Category extends TopicRef {
+  topics: TopicRef[];
+}
+
+export interface CourseSummary {
+  slug: string;
+  title: string;
+  /** One line on what the course covers. */
+  summary: string;
+  level: Level;
+  coverVideoId: string;
+  lessonCount: number;
+  durationSeconds: number;
+  streamCount: number;
+  videoCount: number;
+  /** Lesson counts per module, in order. */
+  modules: { title: string; lessonCount: number }[];
+}
+
+/** What the signed-in learner has done in a course. */
+export interface CourseProgress {
+  slug: string;
+  /** Lessons done per module, in order. */
+  doneByModule: number[];
+  done: number;
+  /** Lessons that count: unavailable ones do not. */
+  total: number;
+  next?: {
+    id: string;
+    number: number;
+    title: string;
+    module: string;
+    kind: "section" | "video";
+    videoId: string;
+    publishedAt: string;
+    startSeconds?: number;
+    endSeconds?: number;
+    durationSeconds: number;
+  };
+}
+
+/** A stream and how many of its sections are approved. */
+export interface Stream extends Video {
+  sectionCount: number;
+}
+
+/** A stream with its sections, in order. */
+export interface StreamDetail extends Stream {
+  summary: string;
+  sections: Section[];
+}
+
+export interface Overview {
+  streams: number;
+  totalSeconds: number;
+  sections: number;
+}
+
+export interface SearchHit {
+  section: Section;
+  quote: Quote;
+}
+
+export type LengthFilter = "any" | "short" | "medium" | "long";
+export type TimeFilter = "any" | "month" | "quarter" | "year";
+export type SearchSort = "best" | "newest" | "shortest";
+
+export interface SearchQuery {
+  q: string;
+  level?: Level;
+  length?: LengthFilter;
+  time?: TimeFilter;
+  sort?: SearchSort;
+}
+
+export interface SearchResponse {
+  query: string;
+  total: number;
+  streamCount: number;
+  totalSeconds: number;
+  hits: SearchHit[];
+  /** The topic the query is about, when there is one. */
+  topic?: TopicSummary;
+  /** The course that covers that topic. */
+  course?: CourseSummary;
+  related: string[];
+  /** Close searches when nothing matched. */
+  suggestions: string[];
+}
+
+/** A section's place in a topic's "learn it in order" ladder. */
+export interface LadderStep {
+  stage: "start" | "build" | "deeper";
+  section: Section;
+}
+
+export interface TopicDetail extends TopicSummary {
+  prerequisites: TopicRef[];
+  related: TopicRef[];
+  streamCount: number;
+  lastCoveredAt: string;
+  streams: Stream[];
+  ladder: LadderStep[];
+  sections: Section[];
+  courses: CourseSummary[];
+}

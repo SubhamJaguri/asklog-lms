@@ -1,0 +1,173 @@
+/*
+ * The api, answered from lib/fixtures.ts. Search is a plain word match over
+ * titles, topics and transcript lines; the api ranks for real.
+ */
+import {
+  categories,
+  courses,
+  overview,
+  progress,
+  sections,
+  streams,
+  streamSummaries,
+  topicDescriptions,
+  topicRefs,
+  viewer,
+  watched,
+} from "./fixtures";
+import type { FixtureSection } from "./fixtures";
+import type { Api } from "./api";
+import type { LadderStep, SearchQuery, SearchResponse, Section, Stream, TopicDetail, TopicSummary } from "./types";
+
+const DAY = 86_400_000;
+/** The fixtures' "now": the day after the latest stream. */
+const NOW = Date.parse("2026-12-06");
+
+const LENGTHS = { any: [0, Infinity], short: [0, 600], medium: [600, 1200], long: [1200, Infinity] } as const;
+const TIMES = { any: Infinity, month: 31, quarter: 92, year: 366 } as const;
+
+function words(q: string): string[] {
+  return q
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 1)
+    .map((w) => w.replace(/s$/, ""));
+}
+
+function score(s: FixtureSection, terms: string[]): number {
+  const title = s.title.toLowerCase();
+  const line = s.line.text.toLowerCase();
+  const topics = s.topics.map((t) => t.name.toLowerCase()).join(" ");
+  let total = 0;
+  for (const w of terms) {
+    const hit = (text: string) => new RegExp(`\\b${w}`, "u").test(text);
+    const found = [hit(title) && 3, hit(topics) && 2, hit(line) && 1].filter(Boolean) as number[];
+    if (found.length === 0) return 0;
+    total += found.reduce((a, b) => a + b, 0);
+  }
+  return total + (s.isPick ? 2 : 0);
+}
+
+function stripLine(s: FixtureSection): Section {
+  const { line: _line, ...section } = s;
+  return section;
+}
+
+function summary(slug: string): TopicSummary | undefined {
+  const category = categories.find((c) => c.topics.some((t) => t.slug === slug));
+  const ref = Object.values(topicRefs).find((t) => t.slug === slug);
+  if (!ref || !category) return undefined;
+  const covered = sections.filter((s) => s.topics.some((t) => t.slug === slug));
+  return {
+    ...ref,
+    description: topicDescriptions[slug] ?? `Every section that teaches ${ref.name}, from the streams.`,
+    category: { slug: category.slug, name: category.name },
+    sectionCount: covered.length,
+    totalSeconds: covered.reduce((n, s) => n + s.endSeconds - s.startSeconds, 0),
+  };
+}
+
+function search({ q, level, length = "any", time = "any", sort = "best" }: SearchQuery): SearchResponse {
+  const terms = words(q);
+  const [min, max] = LENGTHS[length];
+  const since = NOW - TIMES[time] * DAY;
+  const scored = sections
+    .map((s) => ({ s, score: score(s, terms) }))
+    .filter(({ s, score }) => {
+      const len = s.endSeconds - s.startSeconds;
+      return (
+        score > 0 &&
+        (!level || s.level === level) &&
+        len >= min &&
+        len < max &&
+        Date.parse(s.video.publishedAt) >= since
+      );
+    });
+  scored.sort((a, b) => {
+    if (sort === "newest") return b.s.video.publishedAt.localeCompare(a.s.video.publishedAt);
+    if (sort === "shortest") return a.s.endSeconds - a.s.startSeconds - (b.s.endSeconds - b.s.startSeconds);
+    return b.score - a.score || b.s.video.publishedAt.localeCompare(a.s.video.publishedAt);
+  });
+  const hits = scored.map(({ s }) => ({
+    section: stripLine(s),
+    quote: { at: s.line.at, text: s.line.text, terms },
+  }));
+  const topicSlug = Object.values(topicRefs).find((t) => terms.some((w) => t.name.toLowerCase().startsWith(w)))?.slug;
+  const topic = topicSlug ? summary(topicSlug) : undefined;
+  const course = topic ? courses.find((c) => c.slug === "postgres-in-production" && topic.category.slug === "databases") : undefined;
+  return {
+    query: q,
+    total: hits.length,
+    streamCount: new Set(hits.map((h) => h.section.video.id)).size,
+    totalSeconds: hits.reduce((n, h) => n + h.section.endSeconds - h.section.startSeconds, 0),
+    hits,
+    topic,
+    course,
+    related: topic?.slug === "postgres" ? ["pgbouncer pool modes", "serverless postgres", "rbac vs rls", "load testing"] : [],
+    suggestions: hits.length === 0 ? ["k3s on a vps", "why i skip aws managed services"] : [],
+  };
+}
+
+const LADDER: [LadderStep["stage"], string][] = [
+  ["start", "oct23-own-server"],
+  ["start", "oct23-serverless"],
+  ["build", "oct23-pgbouncer"],
+  ["build", "oct23-pool-modes"],
+  ["build", "nov25-too-many"],
+  ["deeper", "oct18-rbac"],
+  ["deeper", "nov6-regions"],
+];
+
+function topic(slug: string): TopicDetail | null {
+  const base = summary(slug);
+  if (!base) return null;
+  const covered = sections
+    .filter((s) => s.topics.some((t) => t.slug === slug))
+    .sort((a, b) => b.video.publishedAt.localeCompare(a.video.publishedAt) || a.startSeconds - b.startSeconds);
+  const byStream = new Map<string, Stream>();
+  for (const s of covered) {
+    const known = byStream.get(s.video.id);
+    byStream.set(s.video.id, { ...(s.video as Stream), sectionCount: (known?.sectionCount ?? 0) + 1 });
+  }
+  const ladder =
+    slug === "postgres"
+      ? LADDER.flatMap(([stage, id]) => {
+          const s = covered.find((c) => c.id === id);
+          return s ? [{ stage, section: stripLine(s) }] : [];
+        })
+      : covered.slice(0, 5).map((s, i) => ({ stage: i < 1 ? "start" : i < 4 ? "build" : "deeper", section: stripLine(s) }) as LadderStep);
+  return {
+    ...base,
+    prerequisites: slug === "postgres" ? [topicRefs.sqlBasics, topicRefs.docker, topicRefs.vps] : [],
+    related: slug === "postgres" ? [topicRefs.pgbouncer, topicRefs.migrations, topicRefs.rbac, topicRefs.k3s, topicRefs.serverless] : [],
+    streamCount: byStream.size,
+    lastCoveredAt: covered[0]?.video.publishedAt ?? "",
+    streams: [...byStream.values()],
+    ladder,
+    sections: covered.map(stripLine),
+    courses: slug === "postgres" ? courses.filter((c) => c.slug !== "agents-as-one-team") : [],
+  };
+}
+
+const allStreams = Object.values(streams).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+
+export const sampleApi: Api = {
+  overview: async () => overview,
+  categories: async () => categories,
+  topic: async (slug) => topic(slug),
+  courses: async () => courses,
+  streams: async ({ limit }) => allStreams.slice(0, limit),
+  stream: async (id) => {
+    const found = allStreams.find((s) => s.id === id);
+    if (!found) return null;
+    return {
+      ...found,
+      summary: streamSummaries[id] ?? "",
+      sections: sections.filter((s) => s.video.id === id).map(stripLine),
+    };
+  },
+  search: async (query) => search(query),
+  viewer: async () => viewer,
+  progress: async () => progress,
+  watched: async () => watched,
+};

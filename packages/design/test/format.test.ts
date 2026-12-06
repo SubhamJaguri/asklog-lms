@@ -14,6 +14,11 @@ describe("formatTimecode", () => {
     expect(formatTimecode(s)).toBe(out);
   });
 
+  it("shows the hour inside a long stream", () => {
+    expect(formatTimecode(580, { hours: true })).toBe("0:09:40");
+    expect(formatTimecode(0, { hours: true })).toBe("0:00:00");
+  });
+
   it("formats a range", () => {
     expect(formatRange(8070, 8590)).toBe("2:14:30 - 2:23:10");
   });

@@ -14,6 +14,8 @@ const TABS: { href: string; label: string; icon: IconName; match: (p: string) =>
 /** The bottom tab bar on phones. */
 export function TabBar() {
   const path = usePathname();
+  // The search page's own bar has a way back; results get the whole screen.
+  if (path === "/search") return null;
   return (
     <nav aria-label="Main" className={styles.bar}>
       {TABS.map((tab) => {

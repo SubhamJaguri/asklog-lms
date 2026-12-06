@@ -1,11 +1,15 @@
-/** Formats seconds as a timecode: "0:00", "8:40", "2:14:30". */
-export function formatTimecode(totalSeconds: number): string {
+/**
+ * Formats seconds as a timecode: "0:00", "8:40", "2:14:30". With `hours`,
+ * always shows the hour ("0:09:40"), so times inside a stream longer than an
+ * hour line up.
+ */
+export function formatTimecode(totalSeconds: number, { hours = false } = {}): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
   const ss = String(sec).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+  return h > 0 || hours ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
 /** Formats a range of seconds: "2:14:30 - 2:23:10". */

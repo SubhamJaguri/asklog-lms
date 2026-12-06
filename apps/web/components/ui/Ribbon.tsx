@@ -56,6 +56,8 @@ interface SegmentRibbonProps {
   ticks?: boolean;
   /** What a segment is called in its accessible name. */
   noun?: string;
+  /** Thin bars for an overview with no "now" (the home page's latest stream). */
+  size?: "sm" | "md";
 }
 
 /**
@@ -63,9 +65,9 @@ interface SegmentRibbonProps {
  * three shapes: now (amber, outlined, NOW marker), watched (teal), not
  * watched (hollow). Each segment is a link named in words.
  */
-export function SegmentRibbon({ duration, segments, ticks = false, noun = "Section" }: SegmentRibbonProps) {
+export function SegmentRibbon({ duration, segments, ticks = false, noun = "Section", size = "md" }: SegmentRibbonProps) {
   return (
-    <div className={styles.segmentRibbon}>
+    <div className={`${styles.segmentRibbon} ${size === "sm" ? styles.small : ""}`}>
       <ol className={styles.segments}>
         {segments.map((seg, i) => {
           const name = `${noun} ${i + 1}, ${formatTimecode(seg.start)}, ${seg.title}, ${STATE_WORDS[seg.state]}`;

@@ -1,0 +1,334 @@
+"use client";
+
+import Link from "next/link";
+import { formatDate, formatLength, formatRange, formatTimecode, formatCount, plural } from "@asklog-lms/design";
+import { SectionHeading } from "@/components/site/SectionHeading";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { CourseCard } from "@/components/ui/CourseCard";
+import { Progress } from "@/components/ui/Progress";
+import { SegmentRibbon } from "@/components/ui/Ribbon";
+import { SearchField } from "@/components/ui/SearchField";
+import { Skeleton } from "@/components/ui/States";
+import { Timecode } from "@/components/ui/Timecode";
+import { VideoThumb } from "@/components/ui/VideoThumb";
+import { api } from "@/lib/api";
+import { courseCard } from "@/lib/courses";
+import { popularSearches } from "@/lib/popular";
+import { categoryHref, courseHref, lessonHref, searchHref, sectionHref, topicHref } from "@/lib/links";
+import type { Category, CourseProgress, CourseSummary, Overview, Stream, StreamDetail } from "@/lib/types";
+import { useLoad } from "@/lib/useLoad";
+import styles from "./Home.module.css";
+
+interface HomeData {
+  overview: Overview;
+  courses: CourseSummary[];
+  progress: CourseProgress[];
+  latest: StreamDetail | null;
+  recent: Stream[];
+  categories: Category[];
+}
+
+async function loadHome(): Promise<HomeData> {
+  const [overview, courses, progress, recent, categories] = await Promise.all([
+    api.overview(),
+    api.courses(),
+    api.progress(),
+    api.streams({ limit: 5 }),
+    api.categories(),
+  ]);
+  const latest = recent[0] ? await api.stream(recent[0].id) : null;
+  return { overview, courses, progress, latest, recent: recent.slice(1, 5), categories };
+}
+
+/** Search first; then the course in progress, courses, the newest stream, recent streams and topics. */
+export function Home() {
+  const state = useLoad(loadHome, []);
+  const data = state.status === "ready" ? state.data : null;
+
+  return (
+    <main className={styles.home}>
+      <div className="container">
+        <section className={styles.hero} aria-labelledby="hero-title">
+          <div className={styles.heroMain}>
+            <h1 id="hero-title" className="t-display">
+              Search any topic.
+              <br className={styles.wide} />{" "}
+              Land on the minute<span className={styles.wide}> it is taught</span>.
+            </h1>
+            <SearchField
+              variant="hero"
+              placeholder="Try postgres connections, cursor pagination, codex worktrees"
+              placeholderShort="Try postgres connections"
+              className={styles.search}
+            />
+            <div className={styles.popular}>
+              <span className={`${styles.popularLabel} t-small`}>People search for</span>
+              <ul className={styles.chips}>
+                {popularSearches.map((q) => (
+                  <li key={q}>
+                    <Chip href={searchHref({ q })}>{q}</Chip>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <Stats overview={data?.overview} />
+          </div>
+          <aside className={styles.continue}>
+            {data ? <Continue courses={data.courses} progress={data.progress} /> : <ContinueSkeleton />}
+          </aside>
+        </section>
+
+        {state.status === "error" && (
+          <p className={styles.failed} role="alert">
+            The rest of this page did not load. Search still works.{" "}
+            <button type="button" className="link" onClick={state.retry}>
+              Try again
+            </button>
+          </p>
+        )}
+
+        {data && (
+          <>
+            <section className={styles.block} aria-labelledby="courses">
+              <SectionHeading
+                id="courses"
+                title="Courses"
+                aside={
+                  <Link href="/courses" className="link">
+                    <span className={styles.wide}>All courses</span>
+                    <span className={styles.narrow}>All</span>
+                  </Link>
+                }
+              />
+              <ul className={styles.courses}>
+                {data.courses.map((course) => (
+                  <li key={course.slug}>
+                    <CourseCard
+                      course={courseCard(course, data.progress.find((p) => p.slug === course.slug))}
+                      href={courseHref(course.slug)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {data.latest && <JustIndexed stream={data.latest} />}
+
+            {data.recent.length > 0 && (
+              <section className={`${styles.block} ${styles.desktopOnly}`} aria-labelledby="recent">
+                <SectionHeading
+                  id="recent"
+                  title="Recent streams"
+                  aside={
+                    <a href="https://www.youtube.com/@asklogai" className="t-mono c-2" target="_blank" rel="noreferrer">
+                      youtube.com/@asklogai
+                    </a>
+                  }
+                />
+                <ul className={styles.recent}>
+                  {data.recent.map((s) => (
+                    <li key={s.id}>
+                      <a href={`https://www.youtube.com/watch?v=${s.externalId}`} target="_blank" rel="noreferrer" className={styles.recentLink}>
+                        <VideoThumb youtubeId={s.externalId} badge={formatTimecode(s.durationSeconds)} />
+                        <span className={styles.recentTitle}>{s.title.replace(/\s*🔴 LIVE$/u, "")}</span>
+                      </a>
+                      <p className="t-mono c-2">
+                        {formatDate(s.publishedAt)} · {plural(s.sectionCount, "section")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <section className={styles.block} aria-labelledby="browse">
+              <SectionHeading
+                id="browse"
+                title="Browse by topic"
+                aside={
+                  <Link href="/topics" className={`link ${styles.wide}`}>
+                    All topics
+                  </Link>
+                }
+              />
+              <ul className={styles.categories}>
+                {data.categories.map((c) => (
+                  <li key={c.slug} className={styles.category}>
+                    <div className={styles.categoryHead}>
+                      <h3 className="t-h3">
+                        <Link href={categoryHref(c.slug)} className={styles.categoryLink}>
+                          {c.name}
+                        </Link>
+                      </h3>
+                      <span className="t-mono c-2">{plural(c.topics.length, "topic")}</span>
+                    </div>
+                    <ul className={styles.topicChips}>
+                      {c.topics.map((t) => (
+                        <li key={t.slug}>
+                          <Chip href={topicHref(t.slug)}>{t.name}</Chip>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Stats({ overview }: { overview?: Overview }) {
+  if (!overview) return <p className={`${styles.stats} t-mono`}>&nbsp;</p>;
+  const hours = Math.round(overview.totalSeconds / 3600);
+  return (
+    <p className={`${styles.stats} t-mono`}>
+      <b>{overview.streams}</b> live streams, <b>{hours}</b> hours
+      <span className={styles.wide}>
+        {" "}
+        of building with coding agents, cut into searchable sections. New streams are added after each broadcast.
+      </span>
+    </p>
+  );
+}
+
+function Continue({ courses, progress }: { courses: CourseSummary[]; progress: CourseProgress[] }) {
+  const current = progress.find((p) => p.next && p.done < p.total);
+  const course = current && courses.find((c) => c.slug === current.slug);
+  if (!current?.next || !course) return <FirstVisit course={courses[0]} />;
+  const next = current.next;
+  const moduleIndex = course.modules.findIndex((m) => m.title === next.module);
+  const range =
+    next.startSeconds !== undefined && next.endSeconds !== undefined
+      ? formatRange(next.startSeconds, next.endSeconds)
+      : formatTimecode(next.durationSeconds);
+  return (
+    <div className={styles.card}>
+      <p className={`${styles.eyebrow} t-eyebrow`}>Continue your course</p>
+      <VideoThumb youtubeId={next.videoId} badge={range} className={styles.continueThumb} />
+      <h2 className={`${styles.continueTitle} t-h3`}>
+        <Link href={courseHref(course.slug)}>{course.title}</Link>
+      </h2>
+      <p className={`${styles.wide} t-small c-2`}>
+        Module {moduleIndex + 1} · {next.module}
+      </p>
+      <div className={styles.continueProgress}>
+        <Progress done={current.done} total={current.total} suffix="done" />
+      </div>
+      <div className={styles.upNext}>
+        <p className={`${styles.wide} t-small c-2`}>Up next · lesson {next.number}</p>
+        <p className={styles.nextTitle}>
+          <span className={styles.narrow}>Next: </span>
+          {next.title}
+        </p>
+        <p className={`${styles.wide} t-mono c-2`}>
+          {next.kind === "section" ? "stream" : "video"} · {formatDate(next.publishedAt)} · {formatTimecode(next.durationSeconds)}
+        </p>
+      </div>
+      <Button href={lessonHref(course.slug, next.id)} variant="amber" icon="play" block className={styles.resume}>
+        Resume lesson
+      </Button>
+    </div>
+  );
+}
+
+/** Signed out, or no course started yet. */
+function FirstVisit({ course }: { course?: CourseSummary }) {
+  return (
+    <div className={styles.card}>
+      <p className={`${styles.eyebrow} t-eyebrow`}>Start somewhere</p>
+      <h2 className={`${styles.firstTitle} t-h3`}>New here? Pick a course, or just search.</h2>
+      <p className="t-small c-2">Courses keep your place across streams. Search drops you on the exact minute. Both are free.</p>
+      {course && (
+        <Link href={courseHref(course.slug)} className={styles.firstCourse}>
+          <VideoThumb youtubeId={course.coverVideoId} size="md" className={styles.firstThumb} />
+          <span>
+            <span className={styles.firstCourseTitle}>{course.title}</span>
+            <span className="t-mono c-2">
+              {course.lessonCount} lessons · {formatLength(course.durationSeconds)}
+            </span>
+          </span>
+        </Link>
+      )}
+      <Link href="/courses" className={`${styles.allCourses} link`}>
+        See all courses
+      </Link>
+    </div>
+  );
+}
+
+function ContinueSkeleton() {
+  return (
+    <div className={styles.card} aria-hidden="true">
+      <Skeleton width="50%" height={12} />
+      <div className={styles.skeletonThumb} />
+      <Skeleton width="90%" height={18} />
+      <Skeleton width="40%" />
+    </div>
+  );
+}
+
+function JustIndexed({ stream }: { stream: StreamDetail }) {
+  const shown = (stream.sections.some((s) => s.isPick) ? stream.sections.filter((s) => s.isPick) : stream.sections).slice(0, 6);
+  return (
+    <section className={`${styles.block} ${styles.desktopOnly}`} aria-labelledby="latest">
+      <SectionHeading
+        id="latest"
+        title="Just indexed"
+        aside={
+          <span className="t-mono">
+            streamed {formatDate(stream.publishedAt)} · {formatTimecode(stream.durationSeconds)} ·{" "}
+            {plural(stream.sections.length, "section")}
+          </span>
+        }
+      />
+      <div className={`${styles.card} ${styles.latest}`}>
+        <div className={styles.latestHead}>
+          <VideoThumb youtubeId={stream.externalId} badge={formatTimecode(stream.durationSeconds)} className={styles.latestThumb} />
+          <div>
+            <h3 className={styles.latestTitle}>{stream.title.replace(/\s*🔴 LIVE$/u, "")}</h3>
+            {stream.summary && <p className={`${styles.latestSummary} c-2`}>{stream.summary}</p>}
+            {stream.viewCount !== undefined && (
+              <p className="t-mono c-2">{formatCount(stream.viewCount)} views on YouTube</p>
+            )}
+          </div>
+        </div>
+        <SegmentRibbon
+          size="sm"
+          duration={stream.durationSeconds}
+          segments={stream.sections.map((s) => ({
+            id: s.id,
+            start: s.startSeconds,
+            end: s.endSeconds,
+            title: s.title,
+            state: "unwatched",
+            href: sectionHref(s.id),
+          }))}
+        />
+        <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
+          <span>0:00</span>
+          <span>{plural(stream.sections.length, "section")}</span>
+          <span>{formatTimecode(stream.durationSeconds)}</span>
+        </div>
+        <ul className={styles.moments}>
+          {shown.map((s) => (
+            <li key={s.id}>
+              <Timecode
+                seconds={s.startSeconds}
+                href={sectionHref(s.id)}
+                label={s.title}
+                hours={stream.durationSeconds >= 3600}
+              />
+              <Link href={sectionHref(s.id)} className={styles.momentTitle}>
+                {s.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
