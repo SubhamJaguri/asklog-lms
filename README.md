@@ -41,6 +41,19 @@ pnpm dev:web   # web on http://localhost:5020
 | `pnpm build`     | Builds every app                               |
 | `pnpm check`     | Typecheck, lint, test and build in one go      |
 
+## Contributing
+
+Pull requests are welcome. Fork the repo, make your change on a branch, and open a pull request against `main`.
+
+- `main` is protected: every change goes through a pull request, and nothing is pushed to it directly.
+- Pull requests are squash merged, so each one lands on `main` as a single commit named after the pull request.
+- Run `pnpm check` before you open one.
+- GitHub Actions workflows from forks only run after a maintainer approves them.
+
+## Security
+
+Please do not report security issues in public issues or pull requests. Report them privately through [GitHub's private vulnerability reporting](https://github.com/SubhamJaguri/asklog-lms/security/advisories/new) instead.
+
 ## License
 
 [MIT](LICENSE)
