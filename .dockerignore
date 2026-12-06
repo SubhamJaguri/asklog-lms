@@ -11,8 +11,20 @@ node_modules
 .asklog
 .asklog-worktrees
 
-# Local secrets, as in .gitignore: `COPY . .` would bake them into the build
-# stage.
+# Local secrets, kubeconfigs and private keys, as in .gitignore: `COPY . .`
+# would bake them into the build stage.
 **/.env
-**/.env.local
-**/.env*.local
+**/.env.*
+!**/.env.example
+**/kubeconfig
+**/*.kubeconfig
+**/kubeconfig.y*ml
+**/.kube
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_dsa*
+**/id_ecdsa*
+**/id_ed25519*
