@@ -70,7 +70,7 @@ Pull requests are welcome. Fork the repo, make your change on a branch, and open
 
 ## Security
 
-Please do not report security issues in public issues or pull requests. Report them privately through [GitHub's private vulnerability reporting](https://github.com/SubhamJaguri/asklog-lms/security/advisories/new) instead.
+Please do not report security issues in public issues or pull requests. Report them privately through [GitHub's private vulnerability reporting](https://github.com/asklog/asklog-lms/security/advisories/new) instead.
 
 ## License
 
