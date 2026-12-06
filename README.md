@@ -32,6 +32,24 @@ pnpm dev:api   # api on http://localhost:5021
 pnpm dev:web   # web on http://localhost:5020
 ```
 
+## Commit convention
+
+Every commit and every pull request title follows [Conventional Commits](https://www.conventionalcommits.org/). Pull requests are squash merged, so the title becomes the commit on `main`.
+
+```
+<type>(<optional scope>): <short summary>
+```
+
+| Type    | Use it for                                  |
+| ------- | ------------------------------------------- |
+| `feat`  | A new feature                               |
+| `fix`   | A bug fix                                   |
+| `docs`  | Documentation only                          |
+| `chore` | Tooling, dependencies and housekeeping      |
+| `ci`    | GitHub Actions and other CI changes         |
+
+Scopes name the app or package a change touches, such as `web` or `api`. For example: `feat(web): add the course list page`, `fix(api): reject empty titles`, `chore: bump typescript`.
+
 ## Commands
 
 | Command          | What it does                                   |
