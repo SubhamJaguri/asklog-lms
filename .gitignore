@@ -7,12 +7,11 @@ out/
 .DS_Store
 .env
 .env.*
+.env*.local
 !.env.example
 
 # Credentials: cluster kubeconfigs and private keys or certificate bundles.
-kubeconfig
-*.kubeconfig
-kubeconfig.y*ml
+*kubeconfig*
 .kube/
 *.pem
 *.key

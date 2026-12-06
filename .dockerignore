@@ -15,10 +15,9 @@ node_modules
 # would bake them into the build stage.
 **/.env
 **/.env.*
+**/.env*.local
 !**/.env.example
-**/kubeconfig
-**/*.kubeconfig
-**/kubeconfig.y*ml
+**/*kubeconfig*
 **/.kube
 **/*.pem
 **/*.key
