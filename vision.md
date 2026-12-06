@@ -2,7 +2,7 @@
 
 Search any topic and land on the exact minute of a live stream where it is taught.
 
-Asklog LMS is a learning hub built from live streams: a search, topic categories, and courses stitched together from stream sections. It starts with one YouTube channel (Subham's live streams) and is shaped so more channels can join later. Planned home: learn.asklog.com.
+Asklog LMS is a learning hub built from live streams: a search, topic categories, and courses stitched together from stream sections. It starts with one YouTube channel (Subham's live streams) and is shaped so more channels can join later. Planned home: learn.asklog.ai.
 
 > Status: vision agreed, v1 decisions recorded below. Nothing is built yet. The wireframes live on the brainstorm page; real designs come next.
 
@@ -154,11 +154,11 @@ Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a 
 | Which videos enter the index | Public and embeddable only. |
 | Playback | YouTube embed with start and end. |
 | Other channels later | Curated: the streamer adds trusted channels. |
-| Domain | learn.asklog.com |
+| Domains | learn.asklog.ai (site), learn-api.asklog.ai (api) |
 
 ## Open questions
 
 1. **Does sign-in gate search too, or only courses?** Gating search hides results from people arriving from a search engine or a shared link (the searcher persona) and stops search engines indexing section pages. Lean: search and section pages open, sign-in for courses and progress.
 2. **Transcripts for streams without a kept recording?** Options: the owner downloads the video from YouTube Studio and we run our own speech-to-text, or the channel's caption tracks through the YouTube API. Either path waits on a check that YouTube's terms and API policies allow indexing the result publicly; until then those streams stay out of the index.
-3. **Public product name?** The domain is learn.asklog.com; the name shown on the site is open.
+3. **Public product name?** The domain is learn.asklog.ai; the name shown on the site is open.
 4. **Which course ships first?** Open.
