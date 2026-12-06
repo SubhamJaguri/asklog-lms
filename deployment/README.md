@@ -93,7 +93,9 @@ disk (k3s `local-path`). Database and user are both `asklog`.
   created by hand on the server (`SETUP.md`) and never committed. Postgres
   reads it on first start; the api gets it as `PGPASSWORD`, next to `PGHOST`,
   `PGPORT`, `PGDATABASE` and `PGUSER`.
-- **Network:** a `NetworkPolicy` lets only the api's pods connect.
+- **Network:** a `NetworkPolicy` lets only the api's pods connect. k3s
+  applies it a few seconds after a pod starts, so the api must retry its
+  first connection rather than exit.
 - **Resources:** requests 100m CPU / 256 Mi, limit 1 Gi memory.
 - **Backups:** not set up yet. Follow-up: a nightly `pg_dump` CronJob to
   storage off the server.
