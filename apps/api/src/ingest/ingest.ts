@@ -1,4 +1,4 @@
-import { parseChapters, type Chapter } from "./chapters.js";
+import { parseChapters, type ParsedChapter } from "./chapters.js";
 import { availability, type Availability, type UnavailableReason } from "./eligibility.js";
 import type { YouTubeClient, YouTubeVideo } from "./youtube/client.js";
 import type { EmbedStatus, YouTubeFeed } from "./youtube/feed.js";
@@ -52,9 +52,11 @@ export interface IngestStore {
   markUnavailable(videoExternalId: string, reason: UnavailableReason, at: Date): Promise<void>;
   /**
    * Makes the video's chapter sections match `chapters`, keyed by start time.
+   * A last chapter without an end gets the video's stored length when that
+   * is known, and otherwise stays open (it plays to the video's end).
    * Sections the streamer approved or edited are kept.
    */
-  saveChapterSections(videoExternalId: string, chapters: Chapter[]): Promise<void>;
+  saveChapterSections(videoExternalId: string, chapters: ParsedChapter[]): Promise<void>;
   /** Records a new run as running; refuses if another run is still running. */
   startRun(run: { kind: IngestKind; trigger: IngestTrigger; triggeredBy: string | null }): Promise<string>;
   finishRun(runId: string, outcome: { counts: IngestCounts; error: string | null }): Promise<void>;
@@ -156,8 +158,8 @@ async function ingestFromApi(
 
 /**
  * The key-free first pass: the feed's newest 15 videos, checked with oEmbed.
- * The feed gives no duration, so no chapter sections are written until a
- * Data API run fills it in.
+ * The feed gives no duration, so each video's last chapter section has no
+ * end (it plays to the video's end) until a length is known.
  */
 async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: IngestCounts): Promise<void> {
   const { store, channelId, feed } = context;
@@ -189,6 +191,11 @@ async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: 
       },
       now(),
     );
+    if (status.available) {
+      const chapters = parseChapters(video.description, null);
+      await store.saveChapterSections(video.id, chapters);
+      counts.sections += chapters.length;
+    }
   }
 
   if (kind !== "reconcile") return;

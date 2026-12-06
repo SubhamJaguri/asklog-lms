@@ -4,7 +4,7 @@
  * and how a run is recorded, including when it fails.
  */
 import { describe, expect, it, vi } from "vitest";
-import type { Chapter } from "../src/ingest/chapters.js";
+import type { ParsedChapter } from "../src/ingest/chapters.js";
 import type { UnavailableReason } from "../src/ingest/eligibility.js";
 import {
   runIngest,
@@ -24,7 +24,7 @@ const NOW = new Date("2026-12-07T03:00:00Z");
 class MemoryStore implements IngestStore {
   channels = new Map<string, { handle: string | null; title: string }>();
   videos = new Map<string, VideoSnapshot & { lastSeenAt: Date }>();
-  sections = new Map<string, Chapter[]>();
+  sections = new Map<string, ParsedChapter[]>();
   runs: { id: string; kind: string; trigger: string; finished?: { counts: IngestCounts; error: string | null } }[] = [];
   /** Course videos from outside the channel listing. */
   courseVideoIds: string[] = [];
@@ -48,7 +48,7 @@ class MemoryStore implements IngestStore {
     const stored = this.videos.get(id);
     if (stored) stored.availability = { available: false, reason };
   }
-  async saveChapterSections(id: string, chapters: Chapter[]) {
+  async saveChapterSections(id: string, chapters: ParsedChapter[]) {
     this.sections.set(id, chapters);
   }
   async startRun(run: { kind: string; trigger: string }) {
@@ -206,17 +206,23 @@ describe("ingest from the RSS feed (no API key)", () => {
     thumbnailUrl: null,
   });
 
-  it("stores the feed's videos with oEmbed's verdict and no sections", async () => {
+  it("stores the feed's videos with oEmbed's verdict, and open-ended last chapters", async () => {
     const store = new MemoryStore();
     const feed = fakeFeed([feedVideo("a"), feedVideo("b")], { b: "not_embeddable" });
 
     const { counts } = await runIngest(context(store, null, feed), manualSync);
 
-    expect(counts).toEqual({ checked: 2, available: 1, unavailable: 1, sections: 0 });
+    expect(counts).toEqual({ checked: 2, available: 1, unavailable: 1, sections: 3 });
     expect(store.videos.get("a")?.availability).toEqual({ available: true, confirmed: false });
     expect(store.videos.get("a")?.durationSeconds).toBeNull();
     expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "not_embeddable" });
-    expect(store.sections.size).toBe(0);
+    // The feed has no length, so the last chapter plays to the video's end.
+    expect(store.sections.get("a")?.map((s) => [s.startSeconds, s.endSeconds])).toEqual([
+      [0, 300],
+      [300, 1200],
+      [1200, null],
+    ]);
+    expect(store.sections.has("b")).toBe(false);
   });
 
   it("keeps what the Data API stored that the feed does not know", async () => {
