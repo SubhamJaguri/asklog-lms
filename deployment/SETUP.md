@@ -117,24 +117,29 @@ sudo iptables -S FORWARD
 Inbound and forwarded traffic are separate problems; handle each on its own.
 
 **Inbound (INPUT).** Any `REJECT` or `DROP` rule, or a `-P INPUT DROP`
-policy, blocks 80 and 443. Insert the two ACCEPT rules at the top of the
-chain, so they match before any deny rule and before the policy, whatever
-the chain looks like:
+policy, blocks 80 and 443. Put the two ACCEPT rules at positions 1 and 2,
+so they match before any deny rule and before the policy, whatever the
+chain looks like. Any copy already in the chain is removed first: it might
+sit below a deny rule, and a rerun must still end with them on top.
 
 ```sh
-for port in 80 443; do
-  sudo iptables -C INPUT -p tcp -m state --state NEW -m tcp --dport "$port" -j ACCEPT 2>/dev/null \
-    || sudo iptables -I INPUT 1 -p tcp -m state --state NEW -m tcp --dport "$port" -j ACCEPT
+for port in 443 80; do
+  rule=(-p tcp -m state --state NEW -m tcp --dport "$port" -j ACCEPT)
+  while sudo iptables -D INPUT "${rule[@]}" 2>/dev/null; do :; done
+  sudo iptables -I INPUT 1 "${rule[@]}"
 done
 ```
 
 **Forwarding (FORWARD).** Pod traffic is forwarded. k3s adds its own
-ACCEPT rules for the pod network, so a `DROP` policy is fine, but a
-catch-all `-A FORWARD -j REJECT ...` rule some images ship would be hit
-first for anything k3s does not cover. Remove it if there is one:
+ACCEPT rules for the pod network, so a `DROP` policy is fine, but an
+unscoped catch-all `-A FORWARD -j REJECT` (no interface, address or port,
+as some cloud images ship) would be hit first for anything k3s does not
+cover. Remove that rule only; REJECT rules scoped to an interface, address
+or port are someone's deliberate restriction and stay:
 
 ```sh
-sudo iptables -S FORWARD | grep -- '-j REJECT' | sed 's/^-A /-D /' \
+catch_all='^-A FORWARD -j REJECT( --reject-with [a-z0-9-]+)?$'
+sudo iptables -S FORWARD | grep -E "$catch_all" | sed 's/^-A /-D /' \
   | while read -r rule; do sudo iptables $rule; done
 ```
 
@@ -152,8 +157,8 @@ k3s' own rules, which it recreates at every start.
 **Check:**
 
 ```sh
-sudo iptables -L INPUT -n --line-numbers | grep -E 'dpt:(80|443)'   # lines 1 and 2: ACCEPT 80 and 443
-sudo iptables -S FORWARD | grep -c -- '-j REJECT'                   # 0
+sudo iptables -S INPUT | grep -- '^-A' | head -2       # the ACCEPT rules for 80, then 443
+sudo iptables -S FORWARD | grep -cE "$catch_all"      # 0: no catch-all REJECT left
 ```
 
 From your laptop, before k3s is installed (off screen: curl's error names
