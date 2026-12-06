@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatRange, formatTimecode } from "@/lib/format";
+import { formatRange, formatTimecode } from "@asklog-lms/design";
 import type { LessonState, WatchState } from "@/lib/types";
 import styles from "./Ribbon.module.css";
 

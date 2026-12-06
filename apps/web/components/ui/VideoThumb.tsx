@@ -1,4 +1,4 @@
-import { thumbnailUrl } from "@/lib/format";
+import { thumbnailUrl } from "@asklog-lms/design";
 import styles from "./VideoThumb.module.css";
 
 interface VideoThumbProps {

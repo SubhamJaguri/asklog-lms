@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatDate, formatRange, formatTimecode } from "@/lib/format";
+import { formatDate, formatRange, formatTimecode } from "@asklog-lms/design";
 import type { Quote as QuoteData, Section } from "@/lib/types";
 import { Button, ButtonTime } from "./Button";
 import { Chip } from "./Chip";

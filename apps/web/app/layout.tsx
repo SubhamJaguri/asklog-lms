@@ -1,12 +1,34 @@
-import "@fontsource-variable/inter";
-import "@fontsource-variable/jetbrains-mono";
-import "@fontsource-variable/space-grotesk";
-import "@/styles/globals.css";
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import Script from "next/script";
 import type { ReactNode } from "react";
+import { dark, light } from "@asklog-lms/design";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { TabBar } from "@/components/site/TabBar";
+import { APPEARANCE_SCRIPT } from "@/lib/appearanceScript";
+import { themeCss } from "@/lib/themeCss";
+import "./globals.css";
+
+// Latin subsets of the variable fonts, from @fontsource-variable, under the
+// OFL licenses next to them.
+const displayFont = localFont({
+  src: "./fonts/SpaceGrotesk.woff2",
+  variable: "--font-display",
+  weight: "300 700",
+  display: "swap",
+});
+const bodyFont = localFont({
+  src: "./fonts/Inter.woff2",
+  variable: "--font-body",
+  weight: "100 900",
+  display: "swap",
+});
+const monoFont = localFont({
+  src: "./fonts/JetBrainsMono.woff2",
+  variable: "--font-mono",
+  weight: "100 800",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: { default: "asklog learn", template: "%s · asklog learn" },
@@ -15,20 +37,24 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#171a1d" },
+    { media: "(prefers-color-scheme: light)", color: light.surface },
+    { media: "(prefers-color-scheme: dark)", color: dark.surface },
   ],
 };
 
-/** Applies a saved theme choice before first paint; otherwise the system decides. */
-const THEME_SCRIPT = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
-
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${displayFont.variable} ${bodyFont.variable} ${monoFont.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <style dangerouslySetInnerHTML={{ __html: themeCss() }} />
+      </head>
       <body>
-        <Script id="theme" strategy="beforeInteractive">
-          {THEME_SCRIPT}
+        <Script id="appearance" strategy="beforeInteractive">
+          {APPEARANCE_SCRIPT}
         </Script>
         <SiteHeader />
         {children}

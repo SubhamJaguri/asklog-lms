@@ -1,4 +1,4 @@
-import { formatTimecode, highlight } from "@/lib/format";
+import { formatTimecode, highlight } from "@asklog-lms/design";
 import type { Quote as QuoteData } from "@/lib/types";
 import styles from "./Quote.module.css";
 

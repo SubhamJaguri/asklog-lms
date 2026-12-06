@@ -1,21 +1,16 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { FilterChip } from "../Chip";
-import { LessonRow } from "../LessonRow";
-import { Level } from "../Level";
-import { Progress } from "../Progress";
-import { SegmentRibbon, SpanRibbon } from "../Ribbon";
-import { SearchField } from "../SearchField";
-import { streamName } from "../SectionCard";
+import { describe, expect, it, vi } from "vitest";
+import { FilterChip } from "@/components/ui/Chip";
+import { LessonRow } from "@/components/ui/LessonRow";
+import { Level } from "@/components/ui/Level";
+import { Progress } from "@/components/ui/Progress";
+import { SegmentRibbon, SpanRibbon } from "@/components/ui/Ribbon";
+import { SearchField } from "@/components/ui/SearchField";
+import { streamName } from "@/components/ui/SectionCard";
+import { router } from "./helpers/navigation";
 
-const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-
-afterEach(() => {
-  cleanup();
-  push.mockReset();
-});
+const push = router.push;
 
 describe("SegmentRibbon", () => {
   it("names every segment in words, with its state", () => {

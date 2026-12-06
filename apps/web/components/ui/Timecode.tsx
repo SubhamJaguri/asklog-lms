@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatTimecode } from "@/lib/format";
+import { formatTimecode } from "@asklog-lms/design";
 import styles from "./Timecode.module.css";
 
 interface TimecodeProps {

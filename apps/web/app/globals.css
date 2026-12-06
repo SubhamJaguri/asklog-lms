@@ -1,4 +1,30 @@
-@import "./tokens.css";
+/*
+ * Colours, spacing and radii come from @asklog-lms/design through the root
+ * layout (lib/themeCss.ts); the fonts' --font-* variables come from next/font.
+ */
+:root {
+  /* Badge plate on thumbnails, the same in both themes. */
+  --plate: rgb(0 0 0 / 78%);
+  /* Shadow only on popovers and overlays. */
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 14%), 0 1px 3px rgb(0 0 0 / 10%);
+  --hit: 44px;
+  --page: 1280px;
+  --page-wide: 1360px;
+  --gutter: 80px;
+  --header: 64px;
+}
+
+@media (max-width: 1360px) {
+  :root {
+    --gutter: 40px;
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 16px;
+  }
+}
 
 *,
 *::before,

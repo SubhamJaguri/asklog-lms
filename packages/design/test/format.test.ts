@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCount, formatDate, formatLength, formatRange, formatTimecode, highlight } from "../format";
+import { formatCount, formatDate, formatLength, formatRange, formatTimecode, highlight } from "../src/index.js";
 
 describe("formatTimecode", () => {
   it.each([

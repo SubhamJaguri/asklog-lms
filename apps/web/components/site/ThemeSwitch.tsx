@@ -1,30 +1,27 @@
 "use client";
 
+import type { Appearance } from "@asklog-lms/design";
 import { useEffect, useState } from "react";
 import { FilterChip } from "@/components/ui/Chip";
+import { APPEARANCE_KEY, applyTheme } from "@/lib/appearanceScript";
 
-type Theme = "system" | "light" | "dark";
+const LABELS: Record<Appearance, string> = { system: "System", light: "Light", dark: "Dark" };
 
 /** Pins the theme for this browser, or leaves it to the system. */
 export function ThemeSwitch() {
-  const [theme, setTheme] = useState<Theme>("system");
+  const [theme, setTheme] = useState<Appearance>("system");
 
   useEffect(() => {
     const t = document.documentElement.dataset.theme;
     if (t === "light" || t === "dark") setTheme(t);
   }, []);
 
-  function choose(next: Theme) {
+  function choose(next: Appearance) {
     setTheme(next);
-    const root = document.documentElement;
+    applyTheme(next);
     try {
-      if (next === "system") {
-        delete root.dataset.theme;
-        localStorage.removeItem("theme");
-      } else {
-        root.dataset.theme = next;
-        localStorage.setItem("theme", next);
-      }
+      if (next === "system") localStorage.removeItem(APPEARANCE_KEY);
+      else localStorage.setItem(APPEARANCE_KEY, next);
     } catch {
       // Storage can be blocked; the choice still applies to this page.
     }
@@ -32,9 +29,9 @@ export function ThemeSwitch() {
 
   return (
     <div role="group" aria-label="Theme" style={{ display: "flex", gap: 8 }}>
-      {(["system", "light", "dark"] as const).map((t) => (
+      {(Object.keys(LABELS) as Appearance[]).map((t) => (
         <FilterChip key={t} selected={theme === t} onClick={() => choose(t)}>
-          {t === "system" ? "System" : t === "light" ? "Light" : "Dark"}
+          {LABELS[t]}
         </FilterChip>
       ))}
     </div>

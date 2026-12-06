@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatLength } from "@/lib/format";
+import { formatLength } from "@asklog-lms/design";
 import type { LessonState } from "@/lib/types";
 import { LessonCells } from "./Ribbon";
 import { VideoThumb } from "./VideoThumb";

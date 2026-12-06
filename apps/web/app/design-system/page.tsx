@@ -1,3 +1,4 @@
+import { dark, light, type Colors } from "@asklog-lms/design";
 import type { Metadata } from "next";
 import type { CSSProperties, ReactNode } from "react";
 import { ThemeSwitch } from "@/components/site/ThemeSwitch";
@@ -13,6 +14,7 @@ import { SectionCard } from "@/components/ui/SectionCard";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { PickBadge } from "@/components/ui/Tag";
 import { Timecode } from "@/components/ui/Timecode";
+import { cssName } from "@/lib/themeCss";
 import type { Quote, Section } from "@/lib/types";
 import styles from "./page.module.css";
 
@@ -21,43 +23,8 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-const COLOURS = [
-  "bg",
-  "surface",
-  "surface-2",
-  "line",
-  "line-strong",
-  "text",
-  "text-2",
-  "text-3",
-  "amber",
-  "amber-soft",
-  "amber-ink",
-  "on-amber",
-  "teal",
-  "teal-soft",
-  "on-teal",
-  "danger",
-] as const;
-
-const HEX: Record<(typeof COLOURS)[number], [string, string]> = {
-  bg: ["#F6F5F1", "#0F1113"],
-  surface: ["#FFFFFF", "#171A1D"],
-  "surface-2": ["#EEECE5", "#1F2327"],
-  line: ["#E2DFD7", "#2A2F34"],
-  "line-strong": ["#C8C4B9", "#3A4046"],
-  text: ["#16181B", "#ECEDE9"],
-  "text-2": ["#54585E", "#A5AAAE"],
-  "text-3": ["#65686D", "#959CA1"],
-  amber: ["#F2A93B", "#F4B24C"],
-  "amber-soft": ["#FBEACB", "#3A2D14"],
-  "amber-ink": ["#8A5300", "#F4B24C"],
-  "on-amber": ["#1C1305", "#1C1305"],
-  teal: ["#0E7C7B", "#3DB5AE"],
-  "teal-soft": ["#D6EDEA", "#15302E"],
-  "on-teal": ["#FFFFFF", "#0F1113"],
-  danger: ["#B43A26", "#F07A63"],
-};
+/** The swatches: every token but those that only repeat another. */
+const COLOURS = (Object.keys(light) as (keyof Colors)[]).filter((k) => !["ink", "onInk", "thumb", "dangerSoft"].includes(k));
 
 const CONTRAST = [
   ["--text-2 on any surface", "6.0:1", "5.7:1", "4.5:1"],
@@ -440,9 +407,9 @@ function Palette({ theme }: { theme: "light" | "dark" }) {
       <ul className={styles.swatches}>
         {COLOURS.map((name) => (
           <li key={name}>
-            <span className={styles.swatch} style={{ background: `var(--${name})` }} />
-            <span className="t-mono">--{name}</span>
-            <span className="t-mono c-3">{HEX[name][theme === "light" ? 0 : 1]}</span>
+            <span className={styles.swatch} style={{ background: `var(${cssName(name)})` }} />
+            <span className="t-mono">{cssName(name)}</span>
+            <span className="t-mono c-3">{(theme === "light" ? light : dark)[name]}</span>
           </li>
         ))}
       </ul>
