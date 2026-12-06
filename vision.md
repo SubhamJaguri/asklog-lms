@@ -19,7 +19,7 @@ Today:
 With Asklog LMS:
 
 - Type "argo cd" and get ranked **sections** with a play-from timestamp.
-- Every stream is indexed: transcript, sections, topics, what got built.
+- Every past stream is discovered; each one with an eligible transcript is indexed: transcript, sections, topics, what got built.
 - A topic page lines sections up from "start here" to "go deeper".
 - Courses are ordered sets of sections, across streams.
 - The shape is generic: it works for any channel later, and starts with one.
@@ -44,7 +44,7 @@ With Asklog LMS:
 
 Low-fi wireframes for each of these are on the brainstorm page.
 
-- **Home / search**: a large search box, popular topic chips, a category grid, featured courses, the latest indexed stream. One headline number ("412 hours of live coding, cut into 3,180 searchable sections") explains the product.
+- **Home / search**: a large search box, popular topic chips, a category grid, featured courses, the latest indexed stream. One headline number ("412 hours of live coding, cut into 3,180 searchable sections") explains the product; it counts indexed streams only.
 - **Search results**: each result is a section, not a video: thumbnail with its start-end range, section title, source stream and date, the transcript line that matched, topic chips, and "Play from 1:12:40". v1 returns sections only, filtered by level, length and date; "watch whole stream" is a link from each section, not a result type. Whole-stream and course results are later. No AI answer box in v1; it comes in v2, always citing timestamps.
 - **Topic page**: breadcrumb, a short description, stats (sections, streams, total time, last covered), a "learn it in order" ladder, all sections, related topics, prerequisites, and the courses that include the topic.
 - **Course page**: goal, lesson count, length, how many streams it draws from, level, progress, and modules of lessons. Every lesson names its source: a stream and time range, or a YouTube video.
@@ -67,6 +67,9 @@ Which videos enter the public index:
 - Only videos that are public and embeddable, from the channel being indexed. Private, unlisted, members-only and scheduled videos are skipped.
 - The nightly ingest reconciles every indexed video. If one becomes private, unlisted, non-embeddable or deleted, its sections, transcript, embeddings, search entries and course lessons are removed (a course shows the lesson as unavailable rather than a dead link).
 - The streamer can exclude any video or section by hand, and exclusion wins over everything else.
+- A stream is indexed only once it has an eligible transcript (from a kept recording, or an approved fallback; see open questions). Streams without one are listed in the admin as waiting, not shown to viewers.
+
+Whole-video course lessons follow the same playback rule: a YouTube video can be a lesson only while it is public and embeddable. The nightly ingest reconciles every video a course references, not only indexed ones; when one turns private, unlisted, non-embeddable or deleted, its lessons show as unavailable and the streamer sees them flagged in the admin.
 
 Data model (the atoms):
 
@@ -95,8 +98,8 @@ Ranking signals, roughly in order of weight:
 | Answers | "Show me where X is explained" | "Teach me X from zero" |
 | Built by | From the index, sections approved by the streamer | Curated by the streamer, with agent help |
 | Unit | One section | Ordered sections across streams, plus YouTube videos made for the course |
-| Grows with | Every new stream, for free | The streamer's time per course |
-| Needs accounts | Sign-in required in v1 (see open questions) | Yes, progress is saved to the account |
+| Grows with | Each new stream with an eligible transcript, after the streamer's enrichment run and approval (automated later) | The streamer's time per course |
+| Needs accounts | Open: whether search and section pages need sign-in (see open questions) | Yes: sign-in required, progress saved to the account |
 | Generic later | Works for any channel as-is | Per creator |
 
 Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a course is a named, ordered list of sections and YouTube videos, so it adds little once the index exists.
@@ -106,13 +109,13 @@ Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a 
 **v1 - search and courses on my streams**
 
 - One channel.
-- Ingest all past streams, and new ones as they are published.
+- Discover all past streams, and new ones as they are published; index those with an eligible transcript.
 - Sections, transcripts, topics.
 - Search results: sections with timestamps (no whole-stream or course results yet).
 - Category and topic pages.
 - Section player (YouTube embed).
 - Courses: as many as the streamer builds, from stream sections and linked YouTube videos.
-- Sign-in, with course progress saved to the account.
+- Sign-in for courses, with progress saved to the account (whether search needs sign-in is open).
 - A small admin to approve sections, topics and courses.
 - Enrichment run by the streamer with agents on the streamer's own subscriptions.
 
@@ -147,7 +150,7 @@ Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a 
 | Topics and categories | AI proposes, the streamer approves. v1 runs the AI step by hand on the streamer's Claude and Codex subscriptions; the architecture allows automating it later. |
 | Original recordings kept | Some of them. |
 | AI answer above results | Not in v1; v2. |
-| Accounts in v1 | Sign-in required. |
+| Accounts in v1 | Sign-in required for courses and saved progress. Whether search and section pages also need it is open. |
 | Which videos enter the index | Public and embeddable only. |
 | Playback | YouTube embed with start and end. |
 | Other channels later | Curated: the streamer adds trusted channels. |
