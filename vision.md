@@ -55,7 +55,7 @@ Low-fi wireframes for each of these are on the brainstorm page.
 Pipeline:
 
 1. **Ingest**: list the channel's videos and live archives (title, description, date, duration, privacy and embed status) with the YouTube Data API, nightly and when a new VOD appears. Only eligible videos go further (see below).
-2. **Transcribe**: word-level timestamps, from a source the channel owner controls: speech-to-text on the original recordings, or the owner's own caption tracks fetched with the owner's authorisation. No scraping of captions or audio. Which one v1 uses is an open question.
+2. **Transcribe**: word-level timestamps. The primary path is our own speech-to-text on the original stream recordings, which the channel owner holds outside YouTube. Caption tracks fetched through the YouTube API, even with the owner's authorisation, are not a source for the public index until a check confirms YouTube's API and derived-data policies allow it; until then they are out. No scraping of captions or audio.
 3. **Segment**: cut each stream into 2 - 20 minute sections. The API has no structured chapter field, so chapters are optional input: parse timestamps from the description when they exist, and otherwise segment from the transcript alone by detecting topic shifts. Chapters, when present, only seed the cut points.
 4. **Enrich**: an LLM titles and summarises each section, tags topics and level, and notes what got built.
 5. **Index**: embed each section and its transcript chunks for semantic search; keep a keyword index too, for exact tool names.
@@ -143,7 +143,7 @@ Each has a current lean, to be confirmed.
 
 1. **What is v1's front door?** Search first (lean), courses first, or topic browsing first.
 2. **Who decides topics and categories?** AI proposes and the streamer approves (lean), fully automatic, or defined by hand.
-3. **Where do transcripts come from?** Our own speech-to-text on the original recordings (lean, if the recordings are kept), the channel's own caption tracks fetched with owner authorisation, or both (captions first, own transcription where they are poor). Third-party scraping is ruled out either way.
+3. **Are the original stream recordings kept, and where?** They are the primary transcript source. If they are not kept, the fallback is the channel's own caption tracks through the YouTube API, and only after a check confirms YouTube's API and derived-data policies allow indexing them publicly. Third-party scraping is ruled out either way.
 4. **Should search show an AI answer above the results?** Not in v1, add later (lean), yes in v1, or never. If added, it always cites timestamps and never answers without a source.
 5. **Accounts in v1?** None, progress kept in the browser (lean), optional sign-in to sync, or required.
 6. **Which videos enter the index?** Public and embeddable only (lean), or also unlisted videos the streamer picks.
