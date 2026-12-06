@@ -229,7 +229,7 @@ resources. Its Pod Security level `restricted` makes Kubernetes refuse any
 pod that runs as root.
 
 ```sh
-kubectl apply -f https://raw.githubusercontent.com/SubhamJaguri/asklog-lms/main/deployment/argocd/namespace.yaml
+kubectl apply -f https://raw.githubusercontent.com/asklog/asklog-lms/main/deployment/argocd/namespace.yaml
 ```
 
 The database password is generated **on the server** and goes straight into
@@ -354,8 +354,8 @@ Before this step, on GitHub:
   cluster pulls them with no credentials.
 
 ```sh
-kubectl apply -f https://raw.githubusercontent.com/SubhamJaguri/asklog-lms/main/deployment/argocd/project.yaml
-kubectl apply -f https://raw.githubusercontent.com/SubhamJaguri/asklog-lms/main/deployment/argocd/asklog-lms.yaml
+kubectl apply -f https://raw.githubusercontent.com/asklog/asklog-lms/main/deployment/argocd/project.yaml
+kubectl apply -f https://raw.githubusercontent.com/asklog/asklog-lms/main/deployment/argocd/asklog-lms.yaml
 ```
 
 **Expect:** `appproject.argoproj.io/asklog-lms created` and
