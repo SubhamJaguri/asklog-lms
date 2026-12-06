@@ -316,8 +316,10 @@ kubectl -n argocd delete secret argocd-initial-admin-secret
 **Why:** Let's Encrypt checks each host over plain HTTP before it issues a
 certificate, so both names must already point at this server.
 
-Two `A` records, **DNS only** (not proxied): the challenge has to reach
-Traefik directly.
+The `asklog.ai` zone is managed by hand in the Cloudflare dashboard (DNS ->
+Records); no Cloudflare API token is used anywhere. Add two `A` records,
+**DNS only** (grey cloud, not proxied): the challenge has to reach Traefik
+directly, and certificates come from Let's Encrypt, not Cloudflare.
 
 | Name | Type | Value |
 |---|---|---|
@@ -329,6 +331,9 @@ Traefik directly.
 ```sh
 dig +short learn.asklog.ai learn-api.asklog.ai    # the server's public IP, twice
 ```
+
+If the server's public IP ever changes (for example when a temporary IP is
+replaced by a reserved one, step 0), update both records in the dashboard.
 
 ---
 
