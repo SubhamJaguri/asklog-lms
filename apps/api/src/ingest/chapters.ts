@@ -6,11 +6,16 @@ export interface Chapter {
   endSeconds: number;
 }
 
-// A timestamp at the start of a line: "0:00", "05:30", "1:02:03", optionally
-// in brackets or parentheses and after a list marker, followed by the title
-// (with an optional separator such as "-", "–", "—", ":" or "|").
+// A timestamp: "0:00", "05:30" or "1:02:03" (hours and minutes two digits at
+// most, seconds exactly two).
+const TIMESTAMP = /^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/;
+
+// A chapter line: a timestamp at the start, optionally in brackets or
+// parentheses and after a list marker, followed by the title (with an
+// optional separator such as "-", "–", "—", ":" or "|"). The timestamp must
+// not run on into a digit or ":digit", so "0:000 Intro" is not read as 0:00.
 const CHAPTER_LINE =
-  /^\s*(?:[-*•▶►]\s*)?[[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*(?:[-–—:|]\s*)?(\S.*?)\s*$/u;
+  /^\s*(?:[-*•▶►]\s*)?[[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})(?!\d|:\d)[\])]?\s*(?:[-–—:|]\s*)?(\S.*?)\s*$/u;
 
 // YouTube's own rules for when a description's timestamps become chapters:
 // the first is at 0:00, there are at least three, and each lasts 10 seconds
@@ -18,15 +23,13 @@ const CHAPTER_LINE =
 const MIN_CHAPTERS = 3;
 const MIN_CHAPTER_SECONDS = 10;
 
-/** "1:02:03" -> 3723. Returns null for a malformed timestamp. */
+/** "1:02:03" -> 3723. Returns null for anything that is not a whole timestamp. */
 export function parseTimestamp(text: string): number | null {
-  const parts = text.split(":").map(Number);
-  if (parts.length < 2 || parts.length > 3 || parts.some((p) => !Number.isInteger(p))) {
-    return null;
-  }
-  const [h, m, s] = parts.length === 3 ? parts : [0, ...parts];
-  if (m === undefined || s === undefined || h === undefined) return null;
-  if (s > 59 || (parts.length === 3 && m > 59)) return null;
+  const match = TIMESTAMP.exec(text);
+  if (!match) return null;
+  const [h, m, s] = match.slice(1).map((part) => Number(part ?? 0));
+  if (h === undefined || m === undefined || s === undefined) return null;
+  if (s > 59 || (match[1] !== undefined && m > 59)) return null;
   return h * 3600 + m * 60 + s;
 }
 

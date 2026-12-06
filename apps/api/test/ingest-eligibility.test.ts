@@ -25,8 +25,9 @@ const video: YouTubeVideo = {
 };
 
 describe("availability", () => {
-  it("accepts a public, embeddable, finished video from the channel", () => {
-    expect(availability(video, CHANNEL)).toEqual({ available: true });
+  it("accepts a public, embeddable, finished video from the channel, held for the streamer to confirm", () => {
+    // Members-only is invisible to an API key, so no video is confirmed here.
+    expect(availability(video, CHANNEL)).toEqual({ available: true, confirmed: false });
   });
 
   it.each<[string, YouTubeVideo | undefined, string]>([
@@ -37,6 +38,8 @@ describe("availability", () => {
     ["a scheduled stream", { ...video, liveBroadcastContent: "upcoming" }, "not_ready"],
     ["still live", { ...video, liveBroadcastContent: "live" }, "not_ready"],
     ["still processing", { ...video, uploadStatus: "uploaded" }, "not_ready"],
+    ["without a length", { ...video, durationSeconds: 0 }, "not_ready"],
+    ["of an invalid length", { ...video, durationSeconds: Number.NaN }, "not_ready"],
     ["not embeddable", { ...video, embeddable: false }, "not_embeddable"],
   ])("rejects a video that is %s", (_name, input, reason) => {
     expect(availability(input, CHANNEL)).toEqual({ available: false, reason });

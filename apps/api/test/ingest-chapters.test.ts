@@ -18,6 +18,12 @@ describe("parseTimestamp", () => {
     expect(parseTimestamp("1:61:00")).toBeNull();
     expect(parseTimestamp("12")).toBeNull();
   });
+
+  it("rejects anything that is not a whole timestamp", () => {
+    for (const text of ["0:000", "1:2", ":30", "-1:00", "1::00", "0:00 ", "123:00:00", "a:00"]) {
+      expect(parseTimestamp(text), text).toBeNull();
+    }
+  });
 });
 
 describe("parseChapters", () => {
@@ -68,6 +74,9 @@ describe("parseChapters", () => {
     // A chapter shorter than 10 seconds, including the last one.
     expect(parseChapters("0:00 A\n0:05 B\n2:00 C", 300)).toEqual([]);
     expect(parseChapters("0:00 A\n1:00 B\n4:55 C", 300)).toEqual([]);
+    // A timestamp running on into more digits.
+    expect(parseChapters("0:000 Intro\n1:000 Middle\n2:000 End", 300)).toEqual([]);
+    expect(parseChapters("0:00:5 A\n1:00 B\n2:00 C", 300)).toEqual([]);
     // A timestamp with no title.
     expect(parseChapters("0:00\n1:00\n2:00", 300)).toEqual([]);
   });
