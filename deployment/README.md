@@ -47,18 +47,21 @@ commit, written only by CI, and `main` stays the source of truth.
 ### Who can write `deploy`
 
 Whatever lands on `deploy` goes live, so it has its own ruleset: nobody may
-create, push to, force-push or delete it except repository admins and deploy
-keys. The only deploy key with write access belongs to the Deploy workflow:
-its private half is the `DEPLOY_BRANCH_KEY` secret of the `production`
-environment, which only jobs on `main` can use, after a maintainer approves
-them. Admins write `deploy` by hand only to roll back.
+create, push to, merge into, force-push or delete it, admins included. Its
+only bypass is deploy keys, and the only deploy key with write access
+belongs to the Deploy workflow: its private half is the `DEPLOY_BRANCH_KEY`
+secret of the `production` environment, which only jobs on `main` can use,
+after a maintainer approves them. Pull requests target `main` only.
 
 To rotate the key: generate a new ed25519 key pair, add the public half as a
 deploy key with write access, store the private half as `DEPLOY_BRANCH_KEY`
 in the `production` environment, then delete the old deploy key.
 
-**Rolling back:** an admin reverts the newest commit on `deploy` (or resets it
-to an older one). The next merge to `main` deploys forward again.
+**Rolling back:** revert the bad change on `main` with a pull request; its
+deploy rolls the cluster forward to the fixed state. In an emergency that
+cannot wait for that, the repository owner adds themselves to the `deploy
+branch` ruleset's bypass list, reverts the newest commit on `deploy`, and
+removes the bypass again; the next merge to `main` deploys forward.
 
 The Argo CD project (`argocd/project.yaml`) limits the damage of a bad
 `deploy` commit further: it can only touch the `asklog-lms` namespace, only
