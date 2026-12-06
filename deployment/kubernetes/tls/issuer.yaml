@@ -17,3 +17,5 @@ spec:
       - http01:
           ingress:
             ingressClassName: traefik
+            # Traefik reaches the solver inside the cluster; no node port.
+            serviceType: ClusterIP

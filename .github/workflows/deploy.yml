@@ -40,8 +40,10 @@ on:
 
 permissions: {}
 
+# Per ref, so a manual run started from another branch (skipped by the jobs'
+# main-only guard) never takes main's pending slot.
 concurrency:
-  group: deploy
+  group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
 env:

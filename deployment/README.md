@@ -87,12 +87,21 @@ docker build -f deployment/docker/api.Dockerfile -t asklog-lms-api .
 
 A `StatefulSet` running the official `postgres` image (alpine, digest
 pinned) as its non-root `postgres` user, with a 10 Gi volume on the node's
-disk (k3s `local-path`). Database and user are both `asklog`.
+disk (k3s `local-path`).
 
-- **Credentials** live in the Secret `asklog-lms-postgres` (key `password`),
-  created by hand on the server (`SETUP.md`) and never committed. Postgres
-  reads it on first start; the api gets it as `PGPASSWORD`, next to `PGHOST`,
-  `PGPORT`, `PGDATABASE` and `PGUSER`.
+- **Logins:** two, each with its own Secret (key `password`), created by
+  hand on the server (`SETUP.md`) and never committed:
+  - `postgres`, the superuser, for administration only. Secret
+    `asklog-lms-postgres-admin`, read by Postgres alone.
+  - `asklog`, the api's login: not a superuser, cannot create roles or
+    databases, and owns only the `asklog` database (and so its `public`
+    schema); nobody else may connect to that database. Secret
+    `asklog-lms-postgres-app`. `postgres/init-app-role.sh` creates it when
+    Postgres first creates its data. The api gets it as `PGPASSWORD`, next
+    to `PGHOST`, `PGPORT`, `PGDATABASE` and `PGUSER`.
+- **Rotating a password:** the Secrets are read on first start only, so a
+  new password goes into Postgres and the Secret together (`SETUP.md`,
+  "Rotating a database password"), then the api restarts to pick it up.
 - **Network:** a `NetworkPolicy` lets only the api's pods connect. k3s
   applies it a few seconds after a pod starts, so the api must retry its
   first connection rather than exit.

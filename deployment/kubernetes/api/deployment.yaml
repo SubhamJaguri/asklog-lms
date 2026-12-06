@@ -42,12 +42,13 @@ spec:
               value: "5432"
             - name: PGDATABASE
               value: asklog
+            # Its own login: owner of the asklog database, not a superuser.
             - name: PGUSER
               value: asklog
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: asklog-lms-postgres
+                  name: asklog-lms-postgres-app
                   key: password
           resources:
             requests:
