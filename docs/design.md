@@ -4,7 +4,7 @@ The v1 UI design for the learner site, made from [vision.md](../vision.md) and i
 
 - Status: high-fidelity pass, for review. No app code yet.
 - Reference: this file and the screenshots in [docs/design/](design/). Together they are enough to build the layout from.
-- Private source: the screens are drawn on a Claude Artifact canvas, https://claude.ai/artifact/8yUiCMA7mXwv3WtovR8gxe. It is private, so only people it is shared with can open it. It is where the design is edited; the screenshots here are exported from it after each change.
+- Source: the design source is kept privately. The screenshots here are exported from it after each change.
 
 ## Content on the screens
 
@@ -26,7 +26,7 @@ Principles:
 
 ## Colour tokens
 
-Same names in both themes. Every screen on the canvas has a light / dark switch.
+Same names in both themes. Every screen is designed in both themes.
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
@@ -154,7 +154,7 @@ A course lesson can be a whole YouTube video instead of a stream section ([visio
 
 ## Decisions recorded here
 
-- **Search gating: option A for v1** (also recorded in [vision.md](../vision.md)). Search, topic and section pages are open without an account; sign-in is required for courses and progress, asked at the first "Start course" or "Mark done" and returning there. This keeps shared timestamp links and search engines working. It is reversible: option B (everything behind sign-in) is on the canvas and can be switched to later.
+- **Search gating: option A for v1** (also recorded in [vision.md](../vision.md)). Search, topic and section pages are open without an account; sign-in is required for courses and progress, asked at the first "Start course" or "Mark done" and returning there. This keeps shared timestamp links and search engines working. It is reversible: option B (everything behind sign-in) is designed too ([gate.png](design/gate.png)) and can be switched to later.
 - **No AI answer box in v1.** Results are sections only.
 - **Playback** is the YouTube embed with start and end; when a section ends, the player offers the next lesson or to keep watching the stream. Course videos play whole (see above).
 - **Unavailable videos** show as unavailable lessons with the reason, and do not count against progress.
