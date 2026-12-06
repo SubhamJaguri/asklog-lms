@@ -262,8 +262,9 @@ kubectl apply -f https://raw.githubusercontent.com/asklog/asklog-lms/main/deploy
 
 Postgres has two logins, each with its own Secret: `postgres`, the
 superuser, for administration only (`asklog-lms-postgres-admin`), and
-`asklog`, the api's login, which owns only the `asklog` database
-(`asklog-lms-postgres-app`). Both passwords are generated **on the server**
+`asklog`, the api's login, which may only read and write rows in the
+`asklog` database (`asklog-lms-postgres-app`; deployment/README.md,
+"Postgres"). Both passwords are generated **on the server**
 and go straight into the Secrets, so they are never shown, typed or
 committed:
 
