@@ -110,35 +110,54 @@ Look at what's there first:
 
 ```sh
 command -v ufw >/dev/null && sudo ufw status       # if ufw exists: Status: inactive
-sudo iptables -L INPUT -n --line-numbers
-sudo iptables -L FORWARD -n --line-numbers
+sudo iptables -S INPUT
+sudo iptables -S FORWARD
 ```
 
-If `INPUT` accepts port 22 and ends with a `REJECT` line, and `FORWARD` has a
-`REJECT` too (which would also block Kubernetes' own pod traffic), open 80
-and 443 and drop the `FORWARD` reject in the saved rules, so it survives
-reboots, then load them:
+Inbound and forwarded traffic are separate problems; handle each on its own.
+
+**Inbound (INPUT).** Any `REJECT` or `DROP` rule, or a `-P INPUT DROP`
+policy, blocks 80 and 443. Insert the two ACCEPT rules at the top of the
+chain, so they match before any deny rule and before the policy, whatever
+the chain looks like:
 
 ```sh
-sudo cp /etc/iptables/rules.v4 /etc/iptables/rules.v4.orig
-sudo sed -i '/--dport 22 -j ACCEPT/a -A INPUT -p tcp -m state --state NEW -m tcp --dport 80 -j ACCEPT\n-A INPUT -p tcp -m state --state NEW -m tcp --dport 443 -j ACCEPT' /etc/iptables/rules.v4
-sudo sed -i '/^-A FORWARD -j REJECT/d' /etc/iptables/rules.v4
-sudo iptables-restore /etc/iptables/rules.v4
+for port in 80 443; do
+  sudo iptables -C INPUT -p tcp -m state --state NEW -m tcp --dport "$port" -j ACCEPT 2>/dev/null \
+    || sudo iptables -I INPUT 1 -p tcp -m state --state NEW -m tcp --dport "$port" -j ACCEPT
+done
 ```
 
-(`iptables-restore` reads the file itself: `sudo iptables-restore < file`
-would open it as your user and fail on a root-only file.)
+**Forwarding (FORWARD).** Pod traffic is forwarded. k3s adds its own
+ACCEPT rules for the pod network, so a `DROP` policy is fine, but a
+catch-all `-A FORWARD -j REJECT ...` rule some images ship would be hit
+first for anything k3s does not cover. Remove it if there is one:
 
-If there are no `REJECT` lines, there is nothing to change here.
+```sh
+sudo iptables -S FORWARD | grep -- '-j REJECT' | sed 's/^-A /-D /' \
+  | while read -r rule; do sudo iptables $rule; done
+```
+
+**Keep it across reboots.** If the image restores saved rules at boot
+(`/etc/iptables/rules.v4` exists), save the new ones over them; without
+that file nothing is restored at boot, so there is nothing to save:
+
+```sh
+[ -f /etc/iptables/rules.v4 ] && sudo netfilter-persistent save
+```
+
+Save before installing k3s (step 4): saving afterwards would also store
+k3s' own rules, which it recreates at every start.
 
 **Check:**
 
 ```sh
-sudo iptables -L INPUT -n | grep -E 'dpt:(22|80|443)'   # ACCEPT lines for 22, 80, 443
-sudo iptables -L FORWARD -n                               # no REJECT line
+sudo iptables -L INPUT -n --line-numbers | grep -E 'dpt:(80|443)'   # lines 1 and 2: ACCEPT 80 and 443
+sudo iptables -S FORWARD | grep -c -- '-j REJECT'                   # 0
 ```
 
-From your laptop, before k3s is installed:
+From your laptop, before k3s is installed (off screen: curl's error names
+the address):
 
 ```sh
 curl -sSI --connect-timeout 5 http://<SERVER_IP>
@@ -157,14 +176,18 @@ servers and ARM. It brings Traefik (the ingress on ports 80/443), a load
 balancer for a single node, CoreDNS, network policies and local storage.
 
 ```sh
-curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.3+k3s1 sh -
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.36.7+k3s1 sh -
 ```
+
+(Kubernetes 1.36: the newest version cert-manager 1.21, step 6, supports.
+Move to a newer k3s only together with a cert-manager release that supports
+it: https://cert-manager.io/docs/releases/.)
 
 **Check:**
 
 ```sh
 sudo systemctl is-active k3s     # active
-k3s --version                    # k3s version v1.37.3+k3s1
+k3s --version                    # k3s version v1.36.7+k3s1
 ```
 
 ---
@@ -326,10 +349,14 @@ directly, and certificates come from Let's Encrypt, not Cloudflare.
 | `learn.asklog.ai` | A | `<SERVER_IP>` |
 | `learn-api.asklog.ai` | A | `<SERVER_IP>` |
 
-**Check** (laptop):
+**Check** (laptop). It compares the records with the alias' address without
+printing either:
 
 ```sh
-dig +short learn.asklog.ai learn-api.asklog.ai    # the server's public IP, twice
+ip=$(ssh -G <server> | awk '/^hostname /{print $2}')
+for h in learn.asklog.ai learn-api.asklog.ai; do
+  [ "$(dig +short "$h" A)" = "$ip" ] && echo "$h: ok" || echo "$h: does not point at the server"
+done
 ```
 
 If the server's public IP ever changes (for example when a temporary IP is
@@ -430,4 +457,4 @@ and Argo CD rolls the pods. Docs-only merges do not start a deploy.
 | Pod rejected by Pod Security | a container runs as root | `kubectl -n asklog-lms get events` |
 | Certificate stuck `READY False` | DNS not pointing here yet, or port 80 closed | `kubectl -n asklog-lms describe challenge` |
 | Browser times out, `curl localhost` works | 80/443 closed in a firewall | step 3 |
-| Pods cannot resolve DNS | `FORWARD` reject still in iptables | `sudo iptables -L FORWARD -n` |
+| Pods cannot resolve DNS | `FORWARD` reject still in iptables | `sudo iptables -S FORWARD` |
