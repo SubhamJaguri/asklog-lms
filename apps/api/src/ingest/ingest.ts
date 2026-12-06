@@ -43,7 +43,9 @@ export interface IngestStore {
   knownVideoIds(channelExternalId: string): Promise<string[]>;
   /**
    * Inserts or updates a video, stamping it as seen at `at`. Leaves the
-   * streamer's own fields (exclusion) alone, and `null` fields as stored.
+   * streamer's own fields (exclusion, playback confirmation) alone, and
+   * `null` fields as stored. A video that stops being available loses its
+   * confirmation, so it is held again if it comes back.
    */
   saveVideo(channelExternalId: string, video: VideoSnapshot, at: Date): Promise<void>;
   /** Flags a stored video unavailable; does nothing for a video not stored. */
@@ -134,7 +136,9 @@ async function ingestFromApi(
   const found = new Map((await youtube.getVideos([...ids])).map((video) => [video.id, video]));
   for (const id of ids) {
     const video = found.get(id);
-    const status = availability(video, channel.id);
+    let status = availability(video, channel.id);
+    // The API's word on embedding, checked against the embed endpoint itself.
+    if (status.available) status = fromEmbedStatus(await context.feed.embedStatus(id));
     counts.checked++;
     count(counts, status);
     if (!video) {
@@ -214,7 +218,7 @@ function snapshot(video: YouTubeVideo, status: Availability): VideoSnapshot {
 }
 
 function fromEmbedStatus(status: EmbedStatus): Availability {
-  return status === "embeddable" ? { available: true } : { available: false, reason: status };
+  return status === "embeddable" ? { available: true, confirmed: false } : { available: false, reason: status };
 }
 
 function count(counts: IngestCounts, status: Availability): void {

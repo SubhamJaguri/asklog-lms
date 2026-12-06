@@ -115,7 +115,7 @@ describe("ingest with the Data API", () => {
     expect(counts).toEqual({ checked: 2, available: 2, unavailable: 0, sections: 3 });
     expect(store.channels.get(CHANNEL)).toEqual({ handle: "@asklogai", title: "Asklog" });
     expect(store.videos.get("a")?.durationSeconds).toBe(3600);
-    expect(store.videos.get("a")?.availability).toEqual({ available: true });
+    expect(store.videos.get("a")?.availability).toEqual({ available: true, confirmed: false });
     expect(store.videos.get("a")?.lastSeenAt).toEqual(NOW);
     expect(store.sections.get("a")?.map((s) => [s.startSeconds, s.endSeconds, s.title])).toEqual([
         [0, 300, "Intro"],
@@ -153,6 +153,19 @@ describe("ingest with the Data API", () => {
     expect(store.sections.size).toBe(0);
   });
 
+  it("checks every video the API calls available against oEmbed", async () => {
+    const store = new MemoryStore();
+    const youtube = fakeApi([apiVideo("a"), apiVideo("b"), apiVideo("c")]);
+    const feed = fakeFeed([], { b: "not_embeddable", c: "removed" });
+
+    const { counts } = await runIngest(context(store, youtube, feed), manualSync);
+
+    expect(counts).toMatchObject({ available: 1, unavailable: 2, sections: 3 });
+    expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "not_embeddable" });
+    expect(store.videos.get("c")?.availability).toEqual({ available: false, reason: "removed" });
+    expect(store.sections.has("b")).toBe(false);
+  });
+
   it("reconcile flags stored and course videos that went away or changed", async () => {
     const store = new MemoryStore();
     await runIngest(context(store, fakeApi([apiVideo("a"), apiVideo("b"), apiVideo("c")])), manualSync);
@@ -167,7 +180,7 @@ describe("ingest with the Data API", () => {
     const { counts } = await runIngest(context(store, later), nightly);
 
     expect(counts.checked).toBe(4);
-    expect(store.videos.get("a")?.availability).toEqual({ available: true });
+    expect(store.videos.get("a")?.availability).toEqual({ available: true, confirmed: false });
     expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "removed" });
     expect(store.videos.get("c")?.availability).toEqual({ available: false, reason: "unlisted" });
     expect(store.videos.get("course-video")?.availability).toEqual({ available: false, reason: "other_channel" });
@@ -179,7 +192,7 @@ describe("ingest with the Data API", () => {
 
     await runIngest(context(store, fakeApi([apiVideo("a")], ["a"])), manualSync);
 
-    expect(store.videos.get("b")?.availability).toEqual({ available: true });
+    expect(store.videos.get("b")?.availability).toEqual({ available: true, confirmed: false });
   });
 });
 
@@ -200,7 +213,7 @@ describe("ingest from the RSS feed (no API key)", () => {
     const { counts } = await runIngest(context(store, null, feed), manualSync);
 
     expect(counts).toEqual({ checked: 2, available: 1, unavailable: 1, sections: 0 });
-    expect(store.videos.get("a")?.availability).toEqual({ available: true });
+    expect(store.videos.get("a")?.availability).toEqual({ available: true, confirmed: false });
     expect(store.videos.get("a")?.durationSeconds).toBeNull();
     expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "not_embeddable" });
     expect(store.sections.size).toBe(0);
@@ -224,7 +237,7 @@ describe("ingest from the RSS feed (no API key)", () => {
     await runIngest(context(store, null, later), nightly);
 
     expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "removed" });
-    expect(store.videos.get("c")?.availability).toEqual({ available: true });
+    expect(store.videos.get("c")?.availability).toEqual({ available: true, confirmed: false });
   });
 });
 
