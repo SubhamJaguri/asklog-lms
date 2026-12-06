@@ -1,5 +1,7 @@
 {
-  // Emit config, used only by `pnpm build`.
+  // Emit config, used only by `pnpm build`. Split from tsconfig.json because
+  // that one has to include `test/` to typecheck it, and tsc refuses to emit
+  // when an input sits outside rootDir.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
