@@ -13,7 +13,8 @@ asklog-lms/
 │   │   └── src/server.ts
 │   └── web/          Frontend: Next.js (App Router), React, TypeScript
 │       └── app/      layout.tsx and page.tsx, the minimum Next.js needs
-├── packages/         Shared code between apps (empty for now)
+├── packages/
+│   └── contracts/    Types and value lists the api and web share
 ├── eslint.config.js  One lint config for the whole repo
 ├── tsconfig.base.json  Shared TypeScript settings each app extends
 ├── pnpm-workspace.yaml  Tells pnpm which folders are workspace packages
@@ -31,6 +32,18 @@ pnpm install
 pnpm dev:api   # api on http://localhost:5021
 pnpm dev:web   # web on http://localhost:5020
 ```
+
+The api's database is Postgres 18, with the same roles as production (`deployment/README.md`, "Postgres"). Locally it runs from nix, with no Docker:
+
+```sh
+pnpm --filter @asklog-lms/api db:start   # Postgres on localhost:5022, migrated (data in apps/api/.pgdata)
+pnpm --filter @asklog-lms/api db:seed    # replace its catalog with sample data
+pnpm --filter @asklog-lms/api db:stop
+```
+
+`pnpm dev:api` applies pending migrations first, and the api's tests create a fresh, migrated database per test file (dropped afterwards), so both need it running.
+
+The schema is `apps/api/src/db/schema.ts` (Drizzle). After changing it, `pnpm --filter @asklog-lms/api db:generate` writes the migration into `apps/api/drizzle/`; commit both.
 
 ## Commit convention
 
@@ -56,6 +69,7 @@ Scopes name the app or package a change touches, such as `web` or `api`. For exa
 | ---------------- | ---------------------------------------------- |
 | `pnpm typecheck` | Type-checks every app                          |
 | `pnpm lint`      | Lints the whole repo with ESLint               |
+| `pnpm test`      | Runs every app's tests                         |
 | `pnpm build`     | Builds every app                               |
 | `pnpm check`     | Typecheck, lint, test and build in one go      |
 

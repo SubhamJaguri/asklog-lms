@@ -68,7 +68,8 @@ the kinds the app is made of, and nothing cluster-wide.
 
 - **api**: `apps/api` compiled with `tsc`, run by `node dist/server.js` on
   port 8080 as the non-root `node` user, with a production-only
-  `node_modules` installed frozen from the lockfile. `/health` answers
+  `node_modules` installed frozen from the lockfile and its SQL migrations
+  (`drizzle/`). `/health` answers
   without touching the database.
 - **web**: the static export of `apps/web` (`output: "export"`), served by
   `nginx-unprivileged` on port 8080 as uid 101. `/health` answers from nginx.
@@ -90,7 +91,7 @@ A `StatefulSet` running the official `postgres` image (alpine, digest
 pinned) as its non-root `postgres` user, with a 10 Gi volume on the node's
 disk (k3s `local-path`).
 
-- **Logins:** two, each with its own Secret (key `password`), created by
+- **Logins:** three, each with its own Secret (key `password`), created by
   hand on the server (`SETUP.md`) and never committed:
   - `postgres`, the superuser, for administration only. Secret
     `asklog-lms-postgres-admin`, read by Postgres alone.
@@ -100,14 +101,27 @@ disk (k3s `local-path`).
     `asklog-lms-postgres-app`. The api gets it as `PGPASSWORD`, next to
     `PGHOST`, `PGPORT`, `PGDATABASE` and `PGUSER`.
 
+  - `asklog_migrator`, the migration login: a member of `asklog_owner`
+    with no privileges of its own (`NOINHERIT`). Secret
+    `asklog-lms-postgres-migrator`.
+
   The `asklog` database and everything in it belong to `asklog_owner`, a
-  role that cannot log in. Schema changes run as that role (`SET ROLE
-  asklog_owner` as `postgres`), so the api is granted every new table
-  automatically. A dedicated migration login, when the app needs one, is a
-  member of `asklog_owner` (`CREATE ROLE asklog_migrator LOGIN IN ROLE
-  asklog_owner`). The maintenance databases `postgres` and `template1` admit
-  only the superuser. `postgres/init-app-role.sh` sets all of this up when
-  Postgres first creates its data.
+  role that cannot log in. Schema changes run as that role, so the api is
+  granted every new table automatically. The maintenance databases
+  `postgres` and `template1` admit only the superuser.
+  `postgres/init-app-role.sh` sets all of this up when Postgres first
+  creates its data.
+- **Migrations:** SQL written by drizzle-kit from
+  `apps/api/src/db/schema.ts` into `apps/api/drizzle/`, forward only. The
+  api pod's `migrate` init container (`node dist/db/migrate.js`, the api
+  image) applies them before the api starts, as `asklog_migrator`
+  connected with `role=asklog_owner`, in one transaction under an advisory
+  lock, so two pods starting together never both migrate. A failed
+  migration applies nothing and leaves the pod in `Init`, while the
+  previous pod keeps serving. The migration history is in its own
+  `migrations` schema, which the api's login cannot read. A migration must
+  keep working with the api version still running during the rolling
+  update.
 - **Rotating a password:** the Secrets are read on first start only, so a
   new password goes into Postgres and the Secret together (`SETUP.md`,
   "Rotating a database password"), then the api restarts to pick it up.

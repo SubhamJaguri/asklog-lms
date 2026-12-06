@@ -24,6 +24,44 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Brings the schema up to date before the api starts, as the
+        # migration login switched to the schema owner (deployment/README.md,
+        # "Postgres"). Migrations stay compatible with the api version still
+        # running during a rolling update.
+        - name: migrate
+          # The api image; pinned to the same digest as the api container.
+          image: ghcr.io/asklog/asklog-lms-api
+          command: ["node", "dist/db/migrate.js"]
+          env:
+            - name: PGHOST
+              value: asklog-lms-postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: asklog
+            - name: PGUSER
+              value: asklog_migrator
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: asklog-lms-postgres-migrator
+                  key: password
+            - name: MIGRATION_ROLE
+              value: asklog_owner
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       containers:
         - name: api
           # Pinned to a digest on the `deploy` branch by .github/workflows/deploy.yml.

@@ -1,12 +1,16 @@
 # The app's database: one Postgres on the node's disk (k3s local-path).
-# Two logins, each with its own Secret, created once by hand on the server and
-# never committed (deployment/SETUP.md):
-#   postgres  superuser, for administration only
-#             (Secret asklog-lms-postgres-admin, key `password`)
-#   asklog    the api's login: rows in the `asklog` database only, no
-#             schema changes (Secret asklog-lms-postgres-app, key
-#             `password`), created on first start by init-app-role.sh with
-#             the database's owner role, asklog_owner
+# Three logins, each with its own Secret, created once by hand on the server
+# and never committed (deployment/SETUP.md):
+#   postgres         superuser, for administration only
+#                    (Secret asklog-lms-postgres-admin, key `password`)
+#   asklog           the api's login: rows in the `asklog` database only, no
+#                    schema changes (Secret asklog-lms-postgres-app, key
+#                    `password`)
+#   asklog_migrator  runs the api's migrations as the database's owner role,
+#                    asklog_owner (Secret asklog-lms-postgres-migrator, key
+#                    `password`)
+# The last two and asklog_owner are created on first start by
+# init-app-role.sh.
 # Backups are not set up yet.
 apiVersion: apps/v1
 kind: StatefulSet
@@ -57,6 +61,15 @@ spec:
                 secretKeyRef:
                   name: asklog-lms-postgres-app
                   key: password
+            # Optional so a server set up before this login existed keeps
+            # starting without its Secret; a first start without it still
+            # fails, as init-app-role.sh requires the variable.
+            - name: ASKLOG_MIGRATOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: asklog-lms-postgres-migrator
+                  key: password
+                  optional: true
           resources:
             requests:
               cpu: 100m

@@ -3,19 +3,33 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "files": [
+    "dist",
+    "drizzle"
+  ],
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "pnpm packages:build && pnpm db:migrate && tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "packages:build": "pnpm --filter @asklog-lms/contracts build",
+    "db:start": "scripts/db.sh start",
+    "db:stop": "scripts/db.sh stop",
+    "db:generate": "pnpm packages:build && drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
-    "express": "^5.2.1"
+    "@asklog-lms/contracts": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "express": "^5.2.1",
+    "postgres": "^3.4.10"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^24.1.0",
+    "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.15",
     "typescript": "^5.9.2",
     "vitest": "^3.2.7"
