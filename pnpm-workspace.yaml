@@ -1,0 +1,8 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+allowBuilds:
+  # tsx's TypeScript transform needs esbuild's platform binary.
+  esbuild: true
+  # Next.js image optimization ships a native binary.
+  sharp: true
