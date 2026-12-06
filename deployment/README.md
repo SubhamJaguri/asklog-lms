@@ -21,14 +21,16 @@ deployment/
 
 ## How a change reaches the server
 
-1. A pull request gets `.github/workflows/check.yml`: typecheck, lint, test,
-   build, both images built for arm64 (not pushed) and the manifests
-   rendered. It has a read-only token and no secrets, so fork PRs are safe.
+1. Before a pull request is opened, `pnpm check` (typecheck, lint, test,
+   build) runs locally; the pull request says so. GitHub Actions is used for
+   deployment only, so pull requests and forks run no workflows.
 2. Merging to `main` runs `.github/workflows/deploy.yml` if the merge touches
    the apps, their dependencies or `deployment/` (other than its Markdown). It
    builds both images on GitHub's arm64 runners and pushes them to
    `ghcr.io/subhamjaguri/asklog-lms-{api,web}:sha-<commit>`.
-3. Its promote job runs `promote.sh`, which commits to the `deploy` branch:
+3. Its promote job waits for a maintainer to approve the deploy (the
+   `production` environment's required reviewer), then runs `promote.sh`,
+   which commits to the `deploy` branch:
    `base/` (a copy of `deployment/kubernetes/` from that main commit) and a
    `kustomization.yaml` pinning each image to its digest.
 4. Argo CD on the server watches `deploy` and applies it. The repo is public,
@@ -48,8 +50,8 @@ Whatever lands on `deploy` goes live, so it has its own ruleset: nobody may
 create, push to, force-push or delete it except repository admins and deploy
 keys. The only deploy key with write access belongs to the Deploy workflow:
 its private half is the `DEPLOY_BRANCH_KEY` secret of the `production`
-environment, which only jobs on `main` can use, so pull request workflows
-never see it. Admins write `deploy` by hand only to roll back.
+environment, which only jobs on `main` can use, after a maintainer approves
+them. Admins write `deploy` by hand only to roll back.
 
 To rotate the key: generate a new ed25519 key pair, add the public half as a
 deploy key with write access, store the private half as `DEPLOY_BRANCH_KEY`
@@ -72,7 +74,7 @@ the kinds the app is made of, and nothing cluster-wide.
   `nginx-unprivileged` on port 8080 as uid 101. `/health` answers from nginx.
 
 Base images are pinned by digest and the workflow actions by commit SHA;
-Dependabot proposes updates weekly. The GHCR packages are public, so the
+bump them by hand. The GHCR packages are public, so the
 cluster pulls them without credentials.
 
 Build one locally from the repo root:

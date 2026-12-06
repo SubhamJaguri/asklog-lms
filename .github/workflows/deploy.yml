@@ -15,8 +15,10 @@
 # rather than the commit that triggered it: whichever run is left deploys the
 # newest main, and promote.sh still refuses to move backwards.
 #
-# Never runs for pull requests: they only get check.yml, which has no
-# secrets and cannot push. Actions are pinned by commit SHA.
+# This is the repo's only workflow: Actions are used for deployment alone.
+# Lint, typecheck, tests and builds run locally before each pull request
+# (`pnpm check`). It never runs for pull requests or forks. Actions are pinned
+# by commit SHA.
 
 name: Deploy
 
@@ -101,9 +103,10 @@ jobs:
     needs: [source, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The `production` environment only runs on main, and holds the one key
-    # that may write `deploy` (its ruleset blocks everyone else, including
-    # this job's GITHUB_TOKEN). deployment/README.md, "Who can write deploy".
+    # The `production` environment only runs on main, waits for a maintainer
+    # to approve each deploy, and holds the one key that may write `deploy`
+    # (its ruleset blocks everyone else, including this job's GITHUB_TOKEN).
+    # deployment/README.md, "Who can write deploy".
     environment:
       name: production
       url: https://learn.asklog.ai
