@@ -1,3 +1,46 @@
 # Asklog LMS
 
-Asklog LMS - learning platform for asklog users and stream viewers; brainstorming stage.
+Asklog LMS is a learning platform for asklog users and stream viewers. It is built in the open, live on stream, so anyone can follow along, read the code and use it as a reference.
+
+The project is at the very start: this commit is only the monorepo skeleton. There are no API routes and no UI yet.
+
+## Structure
+
+```
+asklog-lms/
+├── apps/
+│   ├── api/          Backend: Node.js, Express, TypeScript (run with tsx)
+│   │   └── src/server.ts
+│   └── web/          Frontend: Next.js (App Router), React, TypeScript
+│       └── app/      layout.tsx and page.tsx, the minimum Next.js needs
+├── packages/         Shared code between apps (empty for now)
+├── eslint.config.js  One lint config for the whole repo
+├── tsconfig.base.json  Shared TypeScript settings each app extends
+├── pnpm-workspace.yaml  Tells pnpm which folders are workspace packages
+└── package.json      Root scripts that run across every app
+```
+
+It is a [pnpm workspace](https://pnpm.io/workspaces): one install at the root sets up every app, and each app keeps its own `package.json` and dependencies.
+
+## Getting started
+
+You need Node.js 22.13 or newer and pnpm 11 (`corepack enable` picks the pinned version from `package.json`).
+
+```sh
+pnpm install
+pnpm dev:api   # api on http://localhost:5021
+pnpm dev:web   # web on http://localhost:5020
+```
+
+## Commands
+
+| Command          | What it does                                   |
+| ---------------- | ---------------------------------------------- |
+| `pnpm typecheck` | Type-checks every app                          |
+| `pnpm lint`      | Lints the whole repo with ESLint               |
+| `pnpm build`     | Builds every app                               |
+| `pnpm check`     | Typecheck, lint, test and build in one go      |
+
+## License
+
+[MIT](LICENSE)
