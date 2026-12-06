@@ -1,0 +1,156 @@
+# CI/CD for the server. On every push to main that touches what the images or
+# manifests are built from:
+#
+#   1. source: pick the commit to deploy: main's tip when the run starts.
+#   2. build: build deployment/docker/{api,web}.Dockerfile from it for
+#      linux/arm64 on GitHub's arm64 runners and push them to GHCR, tagged
+#      sha-<commit>.
+#   3. promote: deployment/promote.sh writes that commit's
+#      deployment/kubernetes/, with both images pinned by digest, to the
+#      `deploy` branch. Argo CD on the server pulls that branch, so the server
+#      holds no GitHub credentials and nothing here connects to it.
+#
+# Runs are serialized as a whole and never cancelled. GitHub keeps at most one
+# run waiting and may replace it, in any order, so each run deploys main's tip
+# rather than the commit that triggered it: whichever run is left deploys the
+# newest main, and promote.sh still refuses to move backwards.
+#
+# This is the repo's only workflow: Actions are used for deployment alone.
+# Lint, typecheck, tests and builds run locally before each pull request
+# (`pnpm check`). It never runs for pull requests or forks. Actions are pinned
+# by commit SHA.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - ".dockerignore"
+      - "deployment/**"
+      - "!deployment/**/*.md"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+# Per ref, so a manual run started from another branch (skipped by the jobs'
+# main-only guard) never takes main's pending slot.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_PREFIX: ghcr.io/asklog/asklog-lms
+
+jobs:
+  source:
+    name: Pick the commit to deploy
+    # Only this repository's main, also when started by hand.
+    if: github.repository == 'asklog/asklog-lms' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.tip.outputs.sha }}
+    steps:
+      - id: tip
+        run: |
+          set -euo pipefail
+          sha=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "Deploying main@$sha (triggered by $GITHUB_SHA)."
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build & push ${{ matrix.app }} image
+    needs: source
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deployment/docker/${{ matrix.app }}.Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-${{ matrix.app }}:sha-${{ needs.source.outputs.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,scope=${{ matrix.app }},mode=max
+          provenance: false
+
+  promote:
+    name: Promote to the deploy branch
+    needs: [source, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The `production` environment only runs on main, waits for a maintainer
+    # to approve each deploy, and holds the one key that may write `deploy`
+    # (its ruleset blocks everyone else, including this job's GITHUB_TOKEN).
+    # deployment/README.md, "Who can write deploy".
+    environment:
+      name: production
+      url: https://learn.asklog.ai
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SOURCE_SHA: ${{ needs.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          # Full history: promote.sh checks the deployed commit is an ancestor.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use the deploy key for git
+        env:
+          DEPLOY_BRANCH_KEY: ${{ secrets.DEPLOY_BRANCH_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/deploy_key"
+          install -m 600 /dev/null "$key"
+          printf '%s\n' "$DEPLOY_BRANCH_KEY" > "$key"
+          # GitHub's published host key (api.github.com/meta), so the push
+          # never trusts an unverified host.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
+          git config core.sshCommand "ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+          git remote set-url origin "git@github.com:$GITHUB_REPOSITORY.git"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pinned() {
+            local image="$IMAGE_PREFIX-$1"
+            local digest
+            digest=$(docker buildx imagetools inspect "$image:sha-$SOURCE_SHA" --format '{{json .Manifest}}' | jq -r .digest)
+            echo "$image@$digest"
+          }
+          deployment/promote.sh "$(pinned api)" "$(pinned web)"

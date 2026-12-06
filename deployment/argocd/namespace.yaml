@@ -1,0 +1,13 @@
+# Everything Asklog LMS runs lives in this namespace. Pod Security "restricted"
+# makes Kubernetes refuse any pod that runs as root or asks for privileges.
+#
+# Applied once by hand, before the Secrets and the Application
+# (deployment/SETUP.md). Argo CD does not manage it: its project allows no
+# cluster-scoped resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: asklog-lms
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted

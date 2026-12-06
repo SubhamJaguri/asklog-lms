@@ -1,0 +1,18 @@
+# Build context for deployment/docker/*.Dockerfile, which always build from the
+# repo root. Both images install and build inside the image, so host
+# node_modules (macOS binaries) and stale build output must never reach it.
+node_modules
+**/node_modules
+.git
+**/.next
+**/dist
+**/out
+**/*.tsbuildinfo
+.asklog
+.asklog-worktrees
+
+# Local secrets, as in .gitignore: `COPY . .` would bake them into the build
+# stage.
+**/.env
+**/.env.local
+**/.env*.local

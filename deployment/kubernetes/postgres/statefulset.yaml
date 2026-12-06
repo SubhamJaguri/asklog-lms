@@ -1,0 +1,121 @@
+# The app's database: one Postgres on the node's disk (k3s local-path).
+# Two logins, each with its own Secret, created once by hand on the server and
+# never committed (deployment/SETUP.md):
+#   postgres  superuser, for administration only
+#             (Secret asklog-lms-postgres-admin, key `password`)
+#   asklog    the api's login: rows in the `asklog` database only, no
+#             schema changes (Secret asklog-lms-postgres-app, key
+#             `password`), created on first start by init-app-role.sh with
+#             the database's owner role, asklog_owner
+# Backups are not set up yet.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: asklog-lms-postgres
+  labels:
+    app: asklog-lms-postgres
+spec:
+  serviceName: asklog-lms-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: asklog-lms-postgres
+  template:
+    metadata:
+      labels:
+        app: asklog-lms-postgres
+    spec:
+      automountServiceAccountToken: false
+      # Time for a clean shutdown, so the next start needs no crash recovery.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        # The alpine image's "postgres" user; the entrypoint runs initdb and
+        # the server as this user without needing root.
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: asklog-lms-postgres-admin
+                  key: password
+            # Read by init-app-role.sh on first start only.
+            - name: ASKLOG_APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: asklog-lms-postgres-app
+                  key: password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          # Over TCP: during first start the entrypoint runs a temporary
+          # server on the local socket only, which must not count as ready.
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # The image keeps its data under /var/lib/postgresql/<major>/.
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+            - name: shm
+              mountPath: /dev/shm
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: init
+          configMap:
+            name: asklog-lms-postgres-init
+            # Executable, so the entrypoint runs it in its own shell instead of
+            # sourcing it into its own.
+            defaultMode: 0555
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        # Postgres' shared memory for parallel queries; the default is 64 MB.
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: local-path
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
