@@ -124,18 +124,24 @@ jobs:
           # Full history: promote.sh checks the deployed commit is an ancestor.
           fetch-depth: 0
           persist-credentials: false
+      # The key goes into an ssh-agent straight from the environment and never
+      # touches disk; the agent holds nothing else, so it is the only key
+      # offered. The last step stops the agent whatever happened.
       - name: Use the deploy key for git
         env:
           DEPLOY_BRANCH_KEY: ${{ secrets.DEPLOY_BRANCH_KEY }}
         run: |
           set -euo pipefail
-          key="$RUNNER_TEMP/deploy_key"
-          install -m 600 /dev/null "$key"
-          printf '%s\n' "$DEPLOY_BRANCH_KEY" > "$key"
+          eval "$(ssh-agent -s)" > /dev/null
+          ssh-add -q - <<< "$DEPLOY_BRANCH_KEY"
+          {
+            echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK"
+            echo "SSH_AGENT_PID=$SSH_AGENT_PID"
+          } >> "$GITHUB_ENV"
           # GitHub's published host key (api.github.com/meta), so the push
           # never trusts an unverified host.
           echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
-          git config core.sshCommand "ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+          git config core.sshCommand "ssh -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
           git remote set-url origin "git@github.com:$GITHUB_REPOSITORY.git"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -154,3 +160,10 @@ jobs:
             echo "$image@$digest"
           }
           deployment/promote.sh "$(pinned api)" "$(pinned web)"
+      - name: Stop the ssh-agent
+        if: always()
+        run: |
+          if [ -n "${SSH_AGENT_PID:-}" ]; then
+            ssh-add -D -q || true
+            ssh-agent -k > /dev/null
+          fi
