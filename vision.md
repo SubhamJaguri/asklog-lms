@@ -99,7 +99,7 @@ Ranking signals, roughly in order of weight:
 | Built by | From the index, sections approved by the streamer | Curated by the streamer, with agent help |
 | Unit | One section | Ordered sections across streams, plus YouTube videos made for the course |
 | Grows with | Each new stream with an eligible transcript, after the streamer's enrichment run and approval (automated later) | The streamer's time per course |
-| Needs accounts | Open: whether search and section pages need sign-in (see open questions) | Yes: sign-in required, progress saved to the account |
+| Needs accounts | No: search, topic and section pages are open | Yes: sign-in required, progress saved to the account |
 | Generic later | Works for any channel as-is | Per creator |
 
 Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a course is a named, ordered list of sections and YouTube videos, so it adds little once the index exists.
@@ -115,7 +115,7 @@ Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a 
 - Category and topic pages.
 - Section player (YouTube embed).
 - Courses: as many as the streamer builds, from stream sections and linked YouTube videos.
-- Sign-in for courses, with progress saved to the account (whether search needs sign-in is open).
+- Sign-in for courses, with progress saved to the account. Search, topic and section pages stay open.
 - A small admin to approve sections, topics and courses.
 - Enrichment run by the streamer with agents on the streamer's own subscriptions.
 
@@ -150,7 +150,7 @@ Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a 
 | Topics and categories | AI proposes, the streamer approves. v1 runs the AI step by hand on the streamer's Claude and Codex subscriptions; the architecture allows automating it later. |
 | Original recordings kept | Some of them. |
 | AI answer above results | Not in v1; v2. |
-| Accounts in v1 | Sign-in required for courses and saved progress. Whether search and section pages also need it is open. |
+| Accounts in v1 | Sign-in required for courses and saved progress. Search, topic and section pages are open without an account, so shared timestamp links and search engines reach them. |
 | Which videos enter the index | Public and embeddable only. |
 | Playback | YouTube embed with start and end. |
 | Other channels later | Curated: the streamer adds trusted channels. |
@@ -158,7 +158,7 @@ Decision: both ship in v1 as equal priorities. Courses sit on the same atoms: a 
 
 ## Open questions
 
-1. **Does sign-in gate search too, or only courses?** Gating search hides results from people arriving from a search engine or a shared link (the searcher persona) and stops search engines indexing section pages. Lean: search and section pages open, sign-in for courses and progress.
+1. ~~**Does sign-in gate search too, or only courses?**~~ Decided (December 2026): only courses and progress need sign-in; search, topic and section pages stay open. See the decisions table.
 2. **Transcripts for streams without a kept recording?** Options: the owner downloads the video from YouTube Studio and we run our own speech-to-text, or the channel's caption tracks through the YouTube API. Either path waits on a check that YouTube's terms and API policies allow indexing the result publicly; until then those streams stay out of the index.
 3. **Public product name?** The domain is learn.asklog.com; the name shown on the site is open.
 4. **Which course ships first?** Open.
