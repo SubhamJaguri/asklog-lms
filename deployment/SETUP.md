@@ -255,23 +255,29 @@ pod that runs as root.
 kubectl apply -f https://raw.githubusercontent.com/asklog/asklog-lms/main/deployment/argocd/namespace.yaml
 ```
 
-The database password is generated **on the server** and goes straight into
-a Secret, so it is never shown, typed or committed:
+Postgres has two logins, each with its own Secret: `postgres`, the
+superuser, for administration only (`asklog-lms-postgres-admin`), and
+`asklog`, the api's login, which owns only the `asklog` database
+(`asklog-lms-postgres-app`). Both passwords are generated **on the server**
+and go straight into the Secrets, so they are never shown, typed or
+committed:
 
 ```sh
-kubectl -n asklog-lms create secret generic asklog-lms-postgres \
-  --from-literal=password="$(openssl rand -hex 32)"
+for login in admin app; do
+  kubectl -n asklog-lms create secret generic "asklog-lms-postgres-$login" --save-config \
+    --from-literal=password="$(openssl rand -hex 32)"
+done
 ```
 
-Postgres sets this password when it first creates its data; the api reads
-the same Secret. Changing it later means changing it inside Postgres too
-(`ALTER USER asklog PASSWORD ...`), not just here.
+Postgres reads both when it first creates its data (and creates `asklog`
+then); the api reads only the `app` one. Changing a password later is
+"Rotating a database password" below, not just editing the Secret.
 
 **Check:**
 
 ```sh
 kubectl get namespace asklog-lms --show-labels    # pod-security.kubernetes.io/enforce=restricted
-kubectl -n asklog-lms get secret                  # asklog-lms-postgres   Opaque   1
+kubectl -n asklog-lms get secret                  # asklog-lms-postgres-admin and asklog-lms-postgres-app, Opaque 1
 ```
 
 ---
@@ -420,7 +426,7 @@ are issued, and both sites answer over HTTPS from the internet.
 ```sh
 kubectl -n asklog-lms get pods,pvc,ingress
 kubectl -n asklog-lms get certificate
-kubectl -n asklog-lms exec asklog-lms-postgres-0 -- pg_isready -U asklog -d asklog
+kubectl -n asklog-lms exec asklog-lms-postgres-0 -- pg_isready -h 127.0.0.1 -U postgres
 ```
 
 **Expect:**
@@ -429,7 +435,7 @@ kubectl -n asklog-lms exec asklog-lms-postgres-0 -- pg_isready -U asklog -d askl
   `1/1 Running`; the PVC `data-asklog-lms-postgres-0` `Bound`.
 - Two certificates, `learn-asklog-ai-tls` and `learn-api-asklog-ai-tls`,
   `READY True` (allow a minute or two after the first sync).
-- `/var/run/postgresql:5432 - accepting connections`.
+- `127.0.0.1:5432 - accepting connections`.
 
 From the laptop:
 
@@ -446,12 +452,36 @@ and Argo CD rolls the pods. Docs-only merges do not start a deploy.
 
 ---
 
+## Rotating a database password
+
+Postgres reads the Secrets only when it first creates its data, so a new
+password goes into Postgres and the Secret together. For the api's login
+(`app`; for the superuser use `admin` and `postgres`), on the server:
+
+```sh
+new=$(openssl rand -hex 32)
+kubectl -n asklog-lms exec -i asklog-lms-postgres-0 -- \
+  psql -v ON_ERROR_STOP=1 -U postgres -v pw="$new" <<'SQL'
+ALTER ROLE asklog PASSWORD :'pw';
+SQL
+kubectl -n asklog-lms create secret generic asklog-lms-postgres-app \
+  --from-literal=password="$new" --dry-run=client -o yaml | kubectl apply -f -
+unset new
+kubectl -n asklog-lms rollout restart deploy/asklog-lms-api
+```
+
+Nothing is printed. The password is generated on the server, passed to
+`psql` as a variable and never echoed. Running `psql` as `postgres` inside
+the pod uses the local socket, which needs no password.
+
+---
+
 ## If something is wrong
 
 | Symptom | Likely cause | Look with |
 |---|---|---|
 | Pod `ImagePullBackOff` | GHCR package still private | `kubectl -n asklog-lms describe pod <pod>` |
-| Postgres pod `CreateContainerConfigError` | Secret `asklog-lms-postgres` missing | step 7 |
+| Postgres pod `CreateContainerConfigError` | Secret `asklog-lms-postgres-admin` or `-app` missing | step 7 |
 | Application `Unknown` / repo error | `deploy` branch does not exist yet | Actions -> Deploy run on `main` |
 | Application sync error "not permitted in project" | project not applied, or a new kind missing from it | `deployment/argocd/project.yaml` |
 | Pod rejected by Pod Security | a container runs as root | `kubectl -n asklog-lms get events` |
