@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asklog-lms-api
+  labels:
+    app: asklog-lms-api
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: asklog-lms-api
+  template:
+    metadata:
+      labels:
+        app: asklog-lms-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          # Pinned to a digest on the `deploy` branch by .github/workflows/deploy.yml.
+          image: ghcr.io/subhamjaguri/asklog-lms-api
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            # The database, as libpq's standard variables (read by node-postgres
+            # and most other clients).
+            - name: PGHOST
+              value: asklog-lms-postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: asklog
+            - name: PGUSER
+              value: asklog
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: asklog-lms-postgres
+                  key: password
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          securityContext:
+            # The node image's "node" user.
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

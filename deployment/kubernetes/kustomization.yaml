@@ -1,0 +1,22 @@
+# The whole app, as Argo CD applies it. Images are named here without a tag:
+# .github/workflows/deploy.yml copies this folder to the `deploy` branch and
+# pins each image to the digest it just built (deployment/README.md).
+#
+# The namespace itself is not here: it is created once by hand
+# (deployment/argocd/namespace.yaml), so the Argo CD project can deny every
+# cluster-scoped resource.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: asklog-lms
+resources:
+  - tls/issuer.yaml
+  - tls/redirect-https.yaml
+  - postgres/statefulset.yaml
+  - postgres/service.yaml
+  - postgres/networkpolicy.yaml
+  - api/deployment.yaml
+  - api/service.yaml
+  - api/ingress.yaml
+  - web/deployment.yaml
+  - web/service.yaml
+  - web/ingress.yaml

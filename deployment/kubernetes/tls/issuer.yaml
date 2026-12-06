@@ -1,0 +1,19 @@
+# Let's Encrypt certificates for this namespace's ingresses, issued and
+# renewed by cert-manager (installed once by hand, deployment/SETUP.md). The
+# HTTP-01 challenge is answered through Traefik on port 80, so the DNS records
+# must point straight at the server (not proxied).
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    # No email: Let's Encrypt no longer sends expiry mail, and cert-manager
+    # renews 30 days before expiry.
+    privateKeySecretRef:
+      name: letsencrypt-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik

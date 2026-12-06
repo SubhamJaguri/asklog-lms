@@ -6,3 +6,7 @@ allowBuilds:
   esbuild: true
   # Next.js image optimization ships a native binary.
   sharp: true
+# Lets `pnpm deploy` (deployment/docker/api.Dockerfile) build the api's
+# production node_modules from this lockfile, frozen, instead of resolving
+# them again.
+injectWorkspacePackages: true

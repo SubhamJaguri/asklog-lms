@@ -1,0 +1,22 @@
+# Applied once by hand on the server, after project.yaml (deployment/SETUP.md);
+# from then on Argo CD syncs the `deploy` branch, which
+# .github/workflows/deploy.yml writes on every push to main. The repo is
+# public, so Argo CD reads it over HTTPS with no credentials.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: asklog-lms
+  namespace: argocd
+spec:
+  project: asklog-lms
+  source:
+    repoURL: https://github.com/SubhamJaguri/asklog-lms.git
+    targetRevision: deploy
+    path: .
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: asklog-lms
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
