@@ -37,7 +37,7 @@ With Asklog LMS:
 
 1. **Search a topic** (the heart of v1): type "argo cd sync" -> ranked stream sections -> preview the matching transcript line -> play from 1:12:40 -> next or related section.
 2. **Browse categories**: home -> category (DevOps) -> topic (Argo CD) -> "start here" section -> go-deeper ladder.
-3. **Follow a course**: course page -> lesson (one stream section) -> mark done -> next lesson, possibly from a different stream -> finished.
+3. **Follow a course**: course page -> lesson (one stream section) -> mark done -> next lesson, possibly from a different stream -> finished. In v1, "done" is kept in the viewer's browser; synced progress needs accounts and comes in v2.
 4. **A new stream ends** (behind the scenes): VOD published -> ingest and transcribe -> sections and topics proposed -> streamer approves or tweaks -> searchable.
 
 ## Screens
@@ -45,7 +45,7 @@ With Asklog LMS:
 Low-fi wireframes for each of these are on the brainstorm page.
 
 - **Home / search**: a large search box, popular topic chips, a category grid, featured courses, the latest indexed stream. One headline number ("412 hours of live coding, cut into 3,180 searchable sections") explains the product.
-- **Search results**: each result is a section, not a video: thumbnail with its start-end range, section title, source stream and date, the transcript line that matched, topic chips, and "Play from 1:12:40". Filters for result type (sections, whole streams, courses), level, length and date. An optional answer box above the results cites timestamps (see open questions).
+- **Search results**: each result is a section, not a video: thumbnail with its start-end range, section title, source stream and date, the transcript line that matched, topic chips, and "Play from 1:12:40". v1 returns sections only, filtered by level, length and date; "watch whole stream" is a link from each section, not a result type. Whole-stream and course results are later. An optional answer box above the results cites timestamps (see open questions).
 - **Topic page**: breadcrumb, a short description, stats (sections, streams, total time, last covered), a "learn it in order" ladder, all sections, related topics, prerequisites, and the courses that include the topic.
 - **Course page**: goal, lesson count, length, how many streams it draws from, level, progress, and modules of lessons. Every lesson names its source stream and time range.
 - **Section player**: a YouTube embed that starts and stops at the section, a timeline showing the section inside the whole stream, the stream's other sections, the same topic in other streams, the transcript with the match highlighted, and "Next" for the course or topic.
@@ -54,20 +54,26 @@ Low-fi wireframes for each of these are on the brainstorm page.
 
 Pipeline:
 
-1. **Ingest**: pull every video and live archive from the channel (title, description, chapters, date, views) with the YouTube Data API, nightly and when a new VOD appears.
-2. **Transcribe**: word-level timestamps. Use YouTube captions; fall back to our own speech-to-text where they are poor (tool names, code terms).
-3. **Segment**: cut each stream into 2 - 20 minute sections. Start from chapters, then split further where the topic shifts.
+1. **Ingest**: list the channel's videos and live archives (title, description, date, duration, privacy and embed status) with the YouTube Data API, nightly and when a new VOD appears. Only eligible videos go further (see below).
+2. **Transcribe**: word-level timestamps, from a source the channel owner controls: speech-to-text on the original recordings, or the owner's own caption tracks fetched with the owner's authorisation. No scraping of captions or audio. Which one v1 uses is an open question.
+3. **Segment**: cut each stream into 2 - 20 minute sections. The API has no structured chapter field, so chapters are optional input: parse timestamps from the description when they exist, and otherwise segment from the transcript alone by detecting topic shifts. Chapters, when present, only seed the cut points.
 4. **Enrich**: an LLM titles and summarises each section, tags topics and level, and notes what got built.
 5. **Index**: embed each section and its transcript chunks for semantic search; keep a keyword index too, for exact tool names.
 6. **Organise**: map sections to a topic taxonomy (category -> topic). The streamer reviews and edits.
 7. **Search and rank**: hybrid search (keyword and semantic), then rerank sections with the signals below.
+
+Which videos enter the public index:
+
+- Only videos that are public and embeddable, from the channel being indexed. Private, unlisted, members-only and scheduled videos are skipped.
+- The nightly ingest reconciles every indexed video. If one becomes private, unlisted, non-embeddable or deleted, its sections, transcript, embeddings, search entries and course lessons are removed (a course shows the lesson as unavailable rather than a dead link).
+- The streamer can exclude any video or section by hand, and exclusion wins over everything else.
 
 Data model (the atoms):
 
 | Entity | Fields |
 | --- | --- |
 | Channel | id, name, source (youtube) |
-| Video | channel, title, date, duration, kind (live or upload) |
+| Video | channel, title, date, duration, kind (live or upload), eligibility (public and embeddable, excluded) |
 | **Section** (the core unit) | video, start, end, title, summary, level, transcript, embedding |
 | Topic | name, category, parent, aliases |
 | Category | name, order |
@@ -89,7 +95,7 @@ Ranking signals, roughly in order of weight:
 | Built by | Automatically, from the index | Curated: AI drafts, the streamer edits |
 | Unit | One section | Ordered sections across streams |
 | Grows with | Every new stream, for free | The streamer's time per course |
-| Needs accounts | No | Only for saved progress |
+| Needs accounts | No | v1: no, progress stays in the browser. v2: yes, for synced progress |
 | Generic later | Works for any channel as-is | Per creator |
 
 Lean: hub first, courses as a thin layer on the same atoms. A course is a named, ordered list of sections, so it costs little extra once search works.
@@ -101,15 +107,16 @@ Lean: hub first, courses as a thin layer on the same atoms. A course is a named,
 - One channel.
 - Ingest all past streams, and new ones as they are published.
 - Sections, transcripts, topics.
-- Search results with timestamps.
+- Search results: sections with timestamps (no whole-stream or course results yet).
 - Category and topic pages.
 - Section player (YouTube embed).
-- One or two hand-built courses.
+- One or two hand-built courses, with progress kept in the viewer's browser.
 - A small admin to approve sections and topics.
 
 **v2 - learn here**
 
-- Accounts and saved progress.
+- Accounts, and progress synced across devices.
+- Whole-stream and course results in search.
 - AI-drafted courses.
 - An answer box with cited timestamps.
 - An "asked but not covered yet" list for the streamer.
@@ -136,9 +143,10 @@ Each has a current lean, to be confirmed.
 
 1. **What is v1's front door?** Search first (lean), courses first, or topic browsing first.
 2. **Who decides topics and categories?** AI proposes and the streamer approves (lean), fully automatic, or defined by hand.
-3. **Where do transcripts come from?** YouTube captions with our own transcription as a fallback (lean), captions only, or our own for everything.
+3. **Where do transcripts come from?** Our own speech-to-text on the original recordings (lean, if the recordings are kept), the channel's own caption tracks fetched with owner authorisation, or both (captions first, own transcription where they are poor). Third-party scraping is ruled out either way.
 4. **Should search show an AI answer above the results?** Not in v1, add later (lean), yes in v1, or never. If added, it always cites timestamps and never answers without a source.
-5. **Accounts in v1?** None, progress kept in the browser (lean), optional sign-in, or required.
-6. **Playback?** YouTube embed with start and end (lean, keeps views and watch time on the channel), link out to YouTube, or our own player.
-7. **How do other channels join later?** Curated by the streamer (lean), creators add their own, or one channel for the foreseeable future.
-8. **Name, domain and first course?** Open.
+5. **Accounts in v1?** None, progress kept in the browser (lean), optional sign-in to sync, or required.
+6. **Which videos enter the index?** Public and embeddable only (lean), or also unlisted videos the streamer picks.
+7. **Playback?** YouTube embed with start and end (lean, keeps views and watch time on the channel), link out to YouTube, or our own player.
+8. **How do other channels join later?** Curated by the streamer (lean), creators add their own, or one channel for the foreseeable future.
+9. **Name, domain and first course?** Open.
