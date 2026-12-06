@@ -1,0 +1,90 @@
+/*
+ * Design tokens from docs/design.md ("Timecode"). Same names in both themes:
+ * each colour is light-dark(light, dark). data-theme="light|dark" pins a
+ * theme on <html> or on any subtree; without it the theme follows the system.
+ */
+:root {
+  color-scheme: light dark;
+}
+
+/*
+ * Declared again on every pinned subtree, because light-dark() resolves
+ * against the color-scheme of the element that declares the token.
+ */
+:root,
+[data-theme] {
+  --bg: light-dark(#f6f5f1, #0f1113);
+  --surface: light-dark(#ffffff, #171a1d);
+  --surface-2: light-dark(#eeece5, #1f2327);
+  --line: light-dark(#e2dfd7, #2a2f34);
+  --line-strong: light-dark(#c8c4b9, #3a4046);
+  --text: light-dark(#16181b, #ecede9);
+  --text-2: light-dark(#54585e, #a5aaae);
+  --text-3: light-dark(#65686d, #959ca1);
+  --amber: light-dark(#f2a93b, #f4b24c);
+  --amber-soft: light-dark(#fbeacb, #3a2d14);
+  --amber-ink: light-dark(#8a5300, #f4b24c);
+  --on-amber: #1c1305;
+  --teal: light-dark(#0e7c7b, #3db5ae);
+  --teal-soft: light-dark(#d6edea, #15302e);
+  --on-teal: light-dark(#ffffff, #0f1113);
+  --danger: light-dark(#b43a26, #f07a63);
+  --danger-soft: light-dark(#f7e0da, #3a1d17);
+  --ink: light-dark(#16181b, #ecede9);
+  --on-ink: light-dark(#f6f5f1, #0f1113);
+  --thumb: light-dark(#1a1e22, #0a0c0e);
+  /* Badge plate on thumbnails, the same in both themes. */
+  --plate: rgb(0 0 0 / 78%);
+  --shadow-color: light-dark(rgb(22 24 27 / 14%), rgb(0 0 0 / 45%));
+  /* Shadow only on popovers and overlays. */
+  --shadow-pop: 0 8px 24px var(--shadow-color), 0 1px 3px var(--shadow-color);
+}
+
+:root {
+  --font-display: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Inter Variable", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-12: 48px;
+  --s-16: 64px;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+
+  --hit: 44px;
+  --page: 1280px;
+  --page-wide: 1360px;
+  --gutter: 80px;
+  --header: 64px;
+}
+
+[data-theme] {
+  color: var(--text);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (max-width: 1360px) {
+  :root {
+    --gutter: 40px;
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 16px;
+  }
+}

@@ -1,0 +1,297 @@
+.page {
+  padding-block: 64px 96px;
+}
+
+.intro {
+  margin-bottom: 72px;
+}
+
+.introTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.lede {
+  max-width: 740px;
+  margin-top: 20px;
+  font-size: 19px;
+  line-height: 27px;
+  color: var(--text-2);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin: 56px 0 24px;
+}
+
+.heading p {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.grid2,
+.grid3 {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.grid2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 32px;
+}
+
+.card {
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.card + .card {
+  margin-top: 20px;
+}
+
+.grid2 > .card + .card,
+.grid3 > .card + .card {
+  margin-top: 0;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.cardTitle {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sub {
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.note {
+  margin-top: 16px;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+
+.note code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 12px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---- Palette ---- */
+
+.palette {
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px 12px;
+  margin-top: 20px;
+}
+
+.swatches li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.swatches .t-mono {
+  font-size: 11.5px;
+}
+
+.swatch {
+  height: 54px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.contrast {
+  margin-top: 20px;
+}
+
+.table {
+  width: 100%;
+  margin-top: 20px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th {
+  padding: 8px 0 12px;
+  text-align: left;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.table td {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.table th:not(:first-child),
+.table td:not(:first-child) {
+  width: 14%;
+}
+
+/* ---- Type ---- */
+
+.typeCard {
+  padding-block: 8px;
+}
+
+.typeRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 20px;
+}
+
+.typeRow + .typeRow {
+  border-top: 1px solid var(--line);
+}
+
+.spec {
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* ---- Space and shape ---- */
+
+.space {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.space li {
+  display: grid;
+  grid-template-columns: 80px auto 1fr;
+  align-items: center;
+  gap: 16px;
+}
+
+.space .t-mono {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.spaceBar {
+  height: 10px;
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+.shapes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.shape {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.shape > span:first-child {
+  width: 74px;
+  height: 50px;
+}
+
+.shape .t-mono {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.lessons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-inline: -8px;
+}
+
+.lessons > div {
+  border-radius: var(--r-md);
+}
+
+.courseDemo {
+  max-width: 420px;
+}
+
+.forcedDark {
+  padding: 24px;
+  border-radius: var(--r-lg);
+  background: var(--bg);
+}
+
+@media (max-width: 1024px) {
+  .grid2,
+  .grid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .swatches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .typeRow {
+    flex-direction: column;
+  }
+
+  .spec {
+    text-align: left;
+  }
+}

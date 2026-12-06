@@ -1,0 +1,41 @@
+.level {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.bars > span {
+  width: 3px;
+  border-radius: 0.5px;
+}
+
+.bars > span:nth-child(1) {
+  height: 5px;
+}
+
+.bars > span:nth-child(2) {
+  height: 8px;
+}
+
+.bars > span:nth-child(3) {
+  height: 11px;
+}
+
+.on {
+  background: var(--text);
+}
+
+.off {
+  background: var(--line-strong);
+}
