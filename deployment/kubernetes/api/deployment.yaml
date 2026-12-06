@@ -42,7 +42,8 @@ spec:
               value: "5432"
             - name: PGDATABASE
               value: asklog
-            # Its own login: owner of the asklog database, not a superuser.
+            # Its own login: reads and writes rows in the asklog database,
+            # nothing more.
             - name: PGUSER
               value: asklog
             - name: PGPASSWORD

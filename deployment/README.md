@@ -93,12 +93,20 @@ disk (k3s `local-path`).
   hand on the server (`SETUP.md`) and never committed:
   - `postgres`, the superuser, for administration only. Secret
     `asklog-lms-postgres-admin`, read by Postgres alone.
-  - `asklog`, the api's login: not a superuser, cannot create roles or
-    databases, and owns only the `asklog` database (and so its `public`
-    schema); nobody else may connect to that database. Secret
-    `asklog-lms-postgres-app`. `postgres/init-app-role.sh` creates it when
-    Postgres first creates its data. The api gets it as `PGPASSWORD`, next
-    to `PGHOST`, `PGPORT`, `PGDATABASE` and `PGUSER`.
+  - `asklog`, the api's login: may connect to the `asklog` database only
+    and read and write rows in its tables (current and future), but cannot
+    create or change tables, roles or databases. Secret
+    `asklog-lms-postgres-app`. The api gets it as `PGPASSWORD`, next to
+    `PGHOST`, `PGPORT`, `PGDATABASE` and `PGUSER`.
+
+  The `asklog` database and everything in it belong to `asklog_owner`, a
+  role that cannot log in. Schema changes run as that role (`SET ROLE
+  asklog_owner` as `postgres`), so the api is granted every new table
+  automatically. A dedicated migration login, when the app needs one, is a
+  member of `asklog_owner` (`CREATE ROLE asklog_migrator LOGIN IN ROLE
+  asklog_owner`). The maintenance databases `postgres` and `template1` admit
+  only the superuser. `postgres/init-app-role.sh` sets all of this up when
+  Postgres first creates its data.
 - **Rotating a password:** the Secrets are read on first start only, so a
   new password goes into Postgres and the Secret together (`SETUP.md`,
   "Rotating a database password"), then the api restarts to pick it up.

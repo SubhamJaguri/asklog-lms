@@ -3,9 +3,10 @@
 # never committed (deployment/SETUP.md):
 #   postgres  superuser, for administration only
 #             (Secret asklog-lms-postgres-admin, key `password`)
-#   asklog    the api's login, owner of the `asklog` database only
-#             (Secret asklog-lms-postgres-app, key `password`), created on
-#             first start by init-app-role.sh
+#   asklog    the api's login: rows in the `asklog` database only, no
+#             schema changes (Secret asklog-lms-postgres-app, key
+#             `password`), created on first start by init-app-role.sh with
+#             the database's owner role, asklog_owner
 # Backups are not set up yet.
 apiVersion: apps/v1
 kind: StatefulSet
