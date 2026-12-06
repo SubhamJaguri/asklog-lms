@@ -49,7 +49,7 @@ const SPACE = [4, 8, 12, 16, 24, 32, 48, 64];
 
 const STREAM = {
   id: "pBhwsd6CHpM",
-  youtubeId: "pBhwsd6CHpM",
+  externalId: "pBhwsd6CHpM",
   title: "Vibe coding an app like a senior engineer | GPT Astra + Opus 5.5 🔴 LIVE",
   kind: "live" as const,
   publishedAt: "2026-10-23",
@@ -59,15 +59,15 @@ const STREAM = {
 const SECTION: Section = {
   id: "s-serverless",
   video: STREAM,
-  start: 8070,
-  end: 8590,
+  startSeconds: 8070,
+  endSeconds: 8590,
   title: "Why serverless runs Postgres out of connections",
   level: "intermediate",
   topics: [
     { slug: "postgres", name: "Postgres" },
     { slug: "serverless", name: "Serverless" },
   ],
-  pick: true,
+  isPick: true,
 };
 
 const QUOTE: Quote = {
@@ -365,7 +365,7 @@ export default function DesignSystem() {
         <Heading title="The same card, dark" />
         <div data-theme="dark" className={styles.forcedDark}>
           <SectionCard
-            section={{ ...SECTION, pick: false }}
+            section={{ ...SECTION, isPick: false }}
             quote={QUOTE}
             href="/sections/s-serverless"
             streamHref="/streams/pBhwsd6CHpM"

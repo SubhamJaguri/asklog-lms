@@ -28,14 +28,14 @@ interface SectionCardProps {
  */
 export function SectionCard({ section, quote, href, streamHref, topicHref, pickLabel }: SectionCardProps) {
   const { video } = section;
-  const length = formatTimecode(section.end - section.start);
+  const length = formatTimecode(section.endSeconds - section.startSeconds);
   return (
     <article className={styles.card}>
       <Link href={href} className={styles.thumbLink} tabIndex={-1} aria-hidden="true">
-        <VideoThumb youtubeId={video.youtubeId} badge={length} />
+        <VideoThumb youtubeId={video.externalId} badge={length} />
       </Link>
       <div className={styles.body}>
-        {section.pick && <PickBadge suffix={pickLabel} />}
+        {section.isPick && <PickBadge suffix={pickLabel} />}
         <h3 className={`${styles.title} t-h3`}>
           <Link href={href}>{section.title}</Link>
         </h3>
@@ -45,14 +45,14 @@ export function SectionCard({ section, quote, href, streamHref, topicHref, pickL
           <Level level={section.level} />
         </p>
         {quote && <Quote quote={quote} />}
-        <SpanRibbon duration={video.durationSeconds} start={section.start} end={section.end} />
+        <SpanRibbon duration={video.durationSeconds} start={section.startSeconds} end={section.endSeconds} />
         <div className={styles.actions}>
           <Button href={href} variant="amber" icon="play" className={styles.play}>
-            Play from <ButtonTime>{formatTimecode(section.start)}</ButtonTime>
+            Play from <ButtonTime>{formatTimecode(section.startSeconds)}</ButtonTime>
           </Button>
           <span className={`${styles.range} t-mono`}>
             <span className="sr-only">Section runs </span>
-            {formatRange(section.start, section.end)}
+            {formatRange(section.startSeconds, section.endSeconds)}
           </span>
           {section.topics.length > 0 && (
             <ul className={styles.topics} aria-label="Topics">

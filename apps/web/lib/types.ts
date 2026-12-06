@@ -1,19 +1,22 @@
 /**
  * The learner-facing data model (vision.md, "Data model"), as the web app
- * reads it from the api. Times are in seconds, dates are ISO strings.
+ * reads it from the api. Field names follow the api's schema; these stand in
+ * until packages/contracts carries the api's response types. Times are in
+ * seconds, dates are ISO strings.
  */
 
 export type Level = "beginner" | "intermediate" | "advanced";
 
 export interface Video {
   id: string;
-  youtubeId: string;
+  /** The YouTube video id. */
+  externalId: string;
   title: string;
   /** A live stream archive, or an upload such as a course video. */
   kind: "live" | "upload";
   publishedAt: string;
   durationSeconds: number;
-  views?: number;
+  viewCount?: number;
 }
 
 export interface TopicRef {
@@ -25,14 +28,14 @@ export interface TopicRef {
 export interface Section {
   id: string;
   video: Video;
-  start: number;
-  end: number;
+  startSeconds: number;
+  endSeconds: number;
   title: string;
   summary?: string;
   level: Level;
   topics: TopicRef[];
   /** The streamer's "best explanation" flag. */
-  pick?: boolean;
+  isPick?: boolean;
 }
 
 /** The transcript line that matched a search, with the words to mark. */
