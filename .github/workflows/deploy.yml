@@ -45,13 +45,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_PREFIX: ghcr.io/subhamjaguri/asklog-lms
+  IMAGE_PREFIX: ghcr.io/asklog/asklog-lms
 
 jobs:
   source:
     name: Pick the commit to deploy
     # Only this repository's main, also when started by hand.
-    if: github.repository == 'SubhamJaguri/asklog-lms' && github.ref == 'refs/heads/main'
+    if: github.repository == 'asklog/asklog-lms' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

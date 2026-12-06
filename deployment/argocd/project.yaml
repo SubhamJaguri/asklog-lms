@@ -10,7 +10,7 @@ metadata:
 spec:
   description: Asklog LMS
   sourceRepos:
-    - https://github.com/SubhamJaguri/asklog-lms.git
+    - https://github.com/asklog/asklog-lms.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: asklog-lms

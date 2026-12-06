@@ -27,7 +27,7 @@ spec:
       containers:
         - name: api
           # Pinned to a digest on the `deploy` branch by .github/workflows/deploy.yml.
-          image: ghcr.io/subhamjaguri/asklog-lms-api
+          image: ghcr.io/asklog/asklog-lms-api
           ports:
             - name: http
               containerPort: 8080

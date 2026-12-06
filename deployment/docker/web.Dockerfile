@@ -24,7 +24,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 
 # Runs as uid 101 on port 8080; writes only to /tmp (an emptyDir in Kubernetes).
 FROM nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
-LABEL org.opencontainers.image.source=https://github.com/SubhamJaguri/asklog-lms
+LABEL org.opencontainers.image.source=https://github.com/asklog/asklog-lms
 COPY deployment/docker/web.nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/web/out /usr/share/nginx/html
 EXPOSE 8080

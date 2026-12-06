@@ -27,7 +27,7 @@ deployment/
 2. Merging to `main` runs `.github/workflows/deploy.yml` if the merge touches
    the apps, their dependencies or `deployment/` (other than its Markdown). It
    builds both images on GitHub's arm64 runners and pushes them to
-   `ghcr.io/subhamjaguri/asklog-lms-{api,web}:sha-<commit>`.
+   `ghcr.io/asklog/asklog-lms-{api,web}:sha-<commit>`.
 3. Its promote job waits for a maintainer to approve the deploy (the
    `production` environment's required reviewer), then runs `promote.sh`,
    which commits to the `deploy` branch:

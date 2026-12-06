@@ -10,7 +10,7 @@ metadata:
 spec:
   project: asklog-lms
   source:
-    repoURL: https://github.com/SubhamJaguri/asklog-lms.git
+    repoURL: https://github.com/asklog/asklog-lms.git
     targetRevision: deploy
     path: .
   destination:

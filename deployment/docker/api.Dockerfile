@@ -29,7 +29,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
  && test -f /out/dist/server.js
 
 FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
-LABEL org.opencontainers.image.source=https://github.com/SubhamJaguri/asklog-lms
+LABEL org.opencontainers.image.source=https://github.com/asklog/asklog-lms
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY --from=build /out/package.json ./
