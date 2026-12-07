@@ -1,0 +1,40 @@
+/**
+ * The signed-in learner's progress: which lessons are done and where to pick
+ * up again. Progress is kept per section or whole video, so a section done in
+ * one course counts as done in every course and stream that shows it.
+ */
+import { z } from "zod";
+
+const id = z.uuid();
+
+/** `progress/course`: a course's lessons done and where to resume, by the course's slug. */
+export const progressCourseInput = z.object({ slug: z.string().min(1).max(200) });
+export type ProgressCourseInput = z.infer<typeof progressCourseInput>;
+
+export const courseProgressOutput = z.object({
+  /** Ids of the course's lessons that are done. */
+  done: z.array(id),
+  /** The lesson the learner was last in, and where in its video, in seconds from the video's start. */
+  resume: z.object({ lessonId: id, positionSeconds: z.number().int().nonnegative() }).nullable(),
+});
+export type CourseProgressOutput = z.infer<typeof courseProgressOutput>;
+
+/** `progress/mark`: marks a lesson done, or not done. */
+export const progressMarkInput = z.object({ lessonId: id, done: z.boolean() });
+export type ProgressMarkInput = z.infer<typeof progressMarkInput>;
+
+export const progressMarkOutput = z.object({ done: z.boolean() });
+export type ProgressMarkOutput = z.infer<typeof progressMarkOutput>;
+
+/** `progress/position`: where the learner is in a lesson, in seconds from its video's start. */
+export const progressPositionInput = z.object({
+  lessonId: id,
+  positionSeconds: z.number().int().nonnegative().max(24 * 3600),
+});
+export type ProgressPositionInput = z.infer<typeof progressPositionInput>;
+
+export const progressPositionOutput = z.object({});
+
+/** `progress/watched`: ids of every section the learner has watched to the end. */
+export const progressWatchedInput = z.object({});
+export const progressWatchedOutput = z.array(id);
