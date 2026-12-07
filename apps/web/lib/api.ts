@@ -9,7 +9,11 @@ import {
   PAGE_OFFSET_MAX,
   PAGE_SIZE_MAX,
   type CallApi,
+  type CourseInput,
+  type CourseOutput,
+  type CourseProgressOutput,
   type CoursesOutput,
+  type ProgressCourseInput,
   type SearchInput,
   type SearchOutput,
   type StatsOutput,
@@ -26,6 +30,7 @@ import {
   searchResponse,
   toCategories,
   toCourse,
+  toCourseDetail,
   toStream,
   toTopic,
   toVideo,
@@ -169,8 +174,12 @@ const rpcApi: Api = {
   // One course's progress is progress/course; the list across courses is not offered yet.
   progress: () => mine<CourseProgress[]>("progress/courses", []),
   watched: () => mine<string[]>("progress/watched", []),
-  course: (slug) => maybe("catalog/course", { slug }),
-  courseProgress: (slug) => mine<LessonProgress>("progress/course", { done: [], resume: null }, { slug }),
+  course: async (slug) => {
+    const out = await maybe<CourseOutput>("catalog/course", { slug } satisfies CourseInput);
+    return out && toCourseDetail(out);
+  },
+  courseProgress: (slug) =>
+    mine<CourseProgressOutput>("progress/course", { done: [], resume: null }, { slug } satisfies ProgressCourseInput),
 };
 
 export const api: Api = SAMPLE_DATA ? sampleApi : rpcApi;

@@ -1,4 +1,13 @@
-import type { CourseDetail, CourseModule, Lesson, LessonProgress, LessonState, Section, Video } from "./types";
+import type {
+  CourseDetail,
+  CourseModule,
+  Lesson,
+  LessonProgress,
+  LessonState,
+  PlayableLesson,
+  Section,
+  Video,
+} from "./types";
 
 /** A lesson with its place in the course: `number` counts from 1 across modules. */
 export interface NumberedLesson {
@@ -14,8 +23,13 @@ export function lessonsOf(course: CourseDetail): NumberedLesson[] {
   );
 }
 
-/** The video a lesson plays. */
-export function lessonVideo(lesson: Lesson): Video {
+export function playable(lesson: Lesson): lesson is PlayableLesson {
+  return lesson.kind !== "unavailable";
+}
+
+/** The video a lesson plays; null for an unavailable lesson. */
+export function lessonVideo(lesson: Lesson): Video | null {
+  if (lesson.kind === "unavailable") return null;
   return lesson.kind === "section" ? lesson.section.video : lesson.video;
 }
 
@@ -24,14 +38,15 @@ export function lessonVideo(lesson: Lesson): Video {
  * plays whole; `end` is null when the video's length is not known yet (a
  * last chapter, or a video the ingest has not measured).
  */
-export function lessonRange(lesson: Lesson): { start: number; end: number | null } {
+export function lessonRange(lesson: PlayableLesson): { start: number; end: number | null } {
   if (lesson.kind === "video") return { start: 0, end: lesson.video.durationSeconds };
   const { section } = lesson;
   return { start: section.startSeconds, end: section.endSeconds ?? section.video.durationSeconds };
 }
 
-/** Seconds the lesson plays for, or null when its end is not known. */
+/** Seconds the lesson plays for, or null when it cannot play or its end is not known. */
 export function lessonLength(lesson: Lesson): number | null {
+  if (!playable(lesson)) return null;
   const { start, end } = lessonRange(lesson);
   return end === null ? null : end - start;
 }
@@ -42,14 +57,14 @@ export function lessonLength(lesson: Lesson): number | null {
  */
 export function upNext(course: CourseDetail, progress: LessonProgress): Lesson | undefined {
   const done = new Set(progress.done);
-  const open = (lesson: Lesson) => !lesson.unavailable && !done.has(lesson.id);
+  const open = (lesson: Lesson) => playable(lesson) && !done.has(lesson.id);
   const all = lessonsOf(course).map((entry) => entry.lesson);
   const resume = all.find((lesson) => lesson.id === progress.resume?.lessonId);
   return resume && open(resume) ? resume : all.find(open);
 }
 
 export function lessonState(lesson: Lesson, progress: LessonProgress, next: Lesson | undefined): LessonState {
-  if (lesson.unavailable) return "unavailable";
+  if (!playable(lesson)) return "unavailable";
   if (progress.done.includes(lesson.id)) return "done";
   return lesson.id === next?.id ? "next" : "todo";
 }
@@ -70,16 +85,16 @@ export interface CourseStats {
 export function courseStats(course: CourseDetail, progress: LessonProgress): CourseStats {
   const done = new Set(progress.done);
   const all = lessonsOf(course).map((entry) => entry.lesson);
-  const playable = all.filter((lesson) => !lesson.unavailable);
+  const open = all.filter(playable);
   const sum = (lessons: Lesson[]) => lessons.reduce((total, l) => total + (lessonLength(l) ?? 0), 0);
   return {
     lessons: all.length,
-    available: playable.length,
-    done: playable.filter((lesson) => done.has(lesson.id)).length,
-    length: sum(playable),
-    remaining: sum(playable.filter((lesson) => !done.has(lesson.id))),
-    streams: new Set(playable.filter((l) => l.kind === "section").map((l) => lessonVideo(l).id)).size,
-    courseVideos: playable.filter((lesson) => lesson.kind === "video").length,
+    available: open.length,
+    done: open.filter((lesson) => done.has(lesson.id)).length,
+    length: sum(open),
+    remaining: sum(open.filter((lesson) => !done.has(lesson.id))),
+    streams: new Set(open.flatMap((l) => (l.kind === "section" ? [l.section.video.id] : []))).size,
+    courseVideos: open.filter((lesson) => lesson.kind === "video").length,
   };
 }
 
@@ -94,7 +109,7 @@ export interface SourceStream {
 export function sourceStreams(course: CourseDetail): SourceStream[] {
   const byVideo = new Map<string, Section[]>();
   for (const { lesson } of lessonsOf(course)) {
-    if (lesson.kind !== "section" || lesson.unavailable) continue;
+    if (lesson.kind !== "section") continue;
     const id = lesson.section.video.id;
     byVideo.set(id, [...(byVideo.get(id) ?? []), lesson.section]);
   }
@@ -108,7 +123,7 @@ export function sourceStreams(course: CourseDetail): SourceStream[] {
         spans: mergeSpans(sections.map((s) => ({ start: s.startSeconds, end: end(s) }))),
       };
     })
-    .sort((a, b) => a.video.publishedAt.localeCompare(b.video.publishedAt));
+    .sort((a, b) => (a.video.publishedAt ?? "").localeCompare(b.video.publishedAt ?? ""));
 }
 
 function mergeSpans(ranges: { start: number; end: number }[]) {
@@ -123,11 +138,11 @@ function mergeSpans(ranges: { start: number; end: number }[]) {
 
 /** The note beside a module heading: "done", "2 of 3" or "1 unavailable". */
 export function moduleStatus(module: CourseModule, progress: LessonProgress): string | undefined {
-  const unavailable = module.lessons.filter((lesson) => lesson.unavailable).length;
-  const playable = module.lessons.filter((lesson) => !lesson.unavailable);
-  const done = playable.filter((lesson) => progress.done.includes(lesson.id)).length;
-  if (playable.length > 0 && done === playable.length) return "done";
-  if (done > 0) return `${done} of ${playable.length}`;
+  const open = module.lessons.filter(playable);
+  const unavailable = module.lessons.length - open.length;
+  const done = open.filter((lesson) => progress.done.includes(lesson.id)).length;
+  if (open.length > 0 && done === open.length) return "done";
+  if (done > 0) return `${done} of ${open.length}`;
   if (unavailable > 0) return `${unavailable} unavailable`;
   return undefined;
 }

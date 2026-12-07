@@ -16,7 +16,6 @@ import type {
   Section,
   Stream,
   TopicRef,
-  Video,
 } from "./types";
 
 const TITLE = "Vibe coding an app like a senior engineer";
@@ -306,16 +305,6 @@ export const watched = ["oct23-own-server", "oct23-serverless", "nov25-first-run
 // stream was withdrawn, so every lesson state shows.
 // ---------------------------------------------------------------------------
 
-/** A stream that went private after the course was built: its lesson shows as unavailable. */
-const withdrawnStream: Video = {
-  id: "AMjkbqHgE4I",
-  externalId: "AMjkbqHgE4I",
-  title: `${TITLE} | GPT Astra + Opus 5.5 🔴 LIVE`,
-  kind: "live",
-  publishedAt: "2026-10-30",
-  durationSeconds: t(4, 29, 15),
-};
-
 function sectionLesson(number: number, sectionId: string): Lesson {
   const section = sectionById(sectionId)!;
   return { kind: "section", id: `lesson-${number}`, title: section.title, section };
@@ -329,6 +318,7 @@ export const courseDetails: CourseDetail[] = [
       "Why serverless runs Postgres out of connections, how pgBouncer fixes it, and how to run the database on its own server with roles, backups and regions. No AWS managed services. All of it built live on stream.",
     level: "beginner",
     levelTo: "intermediate",
+    publishedAt: "2026-11-20",
     updatedAt: "2026-11-26",
     outcomes: [
       "pgBouncer pooling in front of Postgres",
@@ -380,19 +370,10 @@ export const courseDetails: CourseDetail[] = [
           sectionLesson(7, "oct18-rbac"),
           sectionLesson(8, "oct18-jwt"),
           {
-            kind: "section",
+            kind: "unavailable",
             id: "lesson-9",
             title: "A roles table you can read in one query",
-            section: {
-              id: "oct30-roles-table",
-              video: withdrawnStream,
-              startSeconds: t(1, 40),
-              endSeconds: t(1, 52, 10),
-              title: "A roles table you can read in one query",
-              level: "intermediate",
-              topics: [T.rbac, T.postgres],
-            },
-            unavailable: "the source stream is no longer public on YouTube",
+            reason: "the source stream is no longer public on YouTube",
           },
         ],
       },

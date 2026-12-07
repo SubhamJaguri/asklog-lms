@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { CourseView } from "@/components/course/CourseView";
+import styles from "@/components/course/CourseView.module.css";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { api, type Viewer } from "@/lib/api";
@@ -34,14 +35,14 @@ export function Course() {
 
   if (state.status === "loading") {
     return (
-      <main className="container">
+      <main className={`container ${styles.page}`}>
         <LoadingState label="Loading the course" />
       </main>
     );
   }
   if (state.status === "error") {
     return (
-      <main className="container">
+      <main className={`container ${styles.page}`}>
         <ErrorState
           title="This course did not load"
           actions={
@@ -62,7 +63,7 @@ export function Course() {
   }
   if (!state.data.course) {
     return (
-      <main className="container">
+      <main className={`container ${styles.page}`}>
         <EmptyState title="No course here" actions={<Button href="/courses">See all courses</Button>}>
           There is no course at this link. It may have been renamed or taken down.
         </EmptyState>

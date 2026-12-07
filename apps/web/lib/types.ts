@@ -184,8 +184,6 @@ export interface Chapter {
 interface LessonBase {
   id: string;
   title: string;
-  /** Set when the video is no longer public or embeddable: the reason in words. */
-  unavailable?: string;
 }
 
 /** A course lesson cut from a stream: the section plays from its start to its end. */
@@ -199,13 +197,25 @@ export interface VideoLesson extends LessonBase {
   kind: "video";
   video: Video;
   chapters: Chapter[];
-  summary: string;
-  level: Level;
+  summary: string | null;
+  level: Level | null;
   /** The stream the video was cut from, if it was. */
   cutFrom?: Video;
 }
 
-export type Lesson = SectionLesson | VideoLesson;
+/**
+ * A lesson that cannot play: its video went private or was removed, or its
+ * section is hidden. Nothing about its source is known (an unlisted video's id
+ * would open it).
+ */
+export interface UnavailableLesson extends LessonBase {
+  kind: "unavailable";
+  /** Why, in words: "the video was removed from YouTube". */
+  reason: string;
+}
+
+export type Lesson = SectionLesson | VideoLesson | UnavailableLesson;
+export type PlayableLesson = SectionLesson | VideoLesson;
 
 export interface CourseModule {
   id: string;
@@ -215,13 +225,16 @@ export interface CourseModule {
 
 /** A course with its lessons, for the course page and the player. */
 export interface CourseDetail extends Omit<CourseSummary, "modules"> {
-  /** The subject in a few words, for breadcrumbs: "Postgres in production". */
-  shortTitle: string;
+  /** The subject in a few words, for breadcrumbs: "Postgres in production". The title when not set. */
+  shortTitle?: string;
   /** One or two sentences: what the course teaches. */
   goal: string;
   /** The level a learner reaches, when the course spans more than one. */
   levelTo?: Level;
-  updatedAt: string;
+  publishedAt: string;
+  /** Set when the course changed after it was published. */
+  updatedAt?: string;
+  /** What a learner has at the end; empty when the streamer has not listed them. */
   outcomes: string[];
   modules: CourseModule[];
 }

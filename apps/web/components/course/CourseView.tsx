@@ -19,7 +19,7 @@ import {
 } from "@/lib/course";
 import { lessonHref } from "@/lib/links";
 import { sectionRange } from "@/lib/sections";
-import type { CourseDetail, Lesson, LessonProgress } from "@/lib/types";
+import type { CourseDetail, LessonProgress, PlayableLesson } from "@/lib/types";
 import { SourceStreams } from "./SourceStreams";
 import styles from "./CourseView.module.css";
 
@@ -71,14 +71,14 @@ export function CourseView({ course, progress, viewer }: Props) {
 
       <div className={styles.layout}>
         <header className={styles.hero}>
-          <VideoThumb youtubeId={course.coverVideoId} className={styles.cover} />
+          <VideoThumb youtubeId={course.coverVideoId} src={course.coverUrl} className={styles.cover} />
           <div className={styles.heading}>
             <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
               <Link href="/courses" className="link">
                 Courses
               </Link>
               <span aria-hidden="true">/</span>
-              <span aria-current="page">{course.shortTitle}</span>
+              <span aria-current="page">{course.shortTitle ?? course.title}</span>
             </nav>
             <h1 className={`t-h1 ${styles.title}`}>{course.title}</h1>
             <p className={`${styles.goal} ${styles.wideOnly}`}>{course.goal}</p>
@@ -98,11 +98,15 @@ export function CourseView({ course, progress, viewer }: Props) {
               </span>
             </p>
             <p className={`t-mono ${styles.stats} ${styles.wideOnly}`}>
-              <span className={styles.level}>
-                <Level level={to ?? from} showWord={false} />
-                {to && to !== from ? `${levelWord(from)} to ${levelWord(to).toLowerCase()}` : levelWord(from)}
+              {from && (
+                <span className={styles.level}>
+                  <Level level={to ?? from} showWord={false} />
+                  {to && to !== from ? `${levelWord(from)} to ${levelWord(to).toLowerCase()}` : levelWord(from)}
+                </span>
+              )}
+              <span>
+                {course.updatedAt ? `updated ${formatDate(course.updatedAt)}` : `published ${formatDate(course.publishedAt)}`}
               </span>
-              <span>updated {formatDate(course.updatedAt)}</span>
             </p>
           </div>
         </header>
@@ -161,10 +165,10 @@ export function CourseView({ course, progress, viewer }: Props) {
                           title={lesson.title}
                           href={lessonHref(course.slug, lesson.id)}
                           number={lessons.find((entry) => entry.lesson.id === lesson.id)?.number}
-                          youtubeId={lessonVideo(lesson).externalId}
+                          youtubeId={lessonVideo(lesson)?.externalId}
                           courseVideo={lesson.kind === "video"}
-                          meta={state === "unavailable" ? `Unavailable: ${lesson.unavailable}` : <LessonSource lesson={lesson} />}
-                          length={state === "unavailable" || length === null ? undefined : formatTimecode(length)}
+                          meta={lesson.kind === "unavailable" ? `Unavailable: ${lesson.reason}` : <LessonSource lesson={lesson} />}
+                          length={length === null ? undefined : formatTimecode(length)}
                         />
                       </li>
                     );
@@ -176,14 +180,16 @@ export function CourseView({ course, progress, viewer }: Props) {
         </div>
 
         <aside className={styles.aside}>
-          <section className={styles.card} aria-labelledby="outcomes-heading">
-            <h2 id="outcomes-heading">What you will have at the end</h2>
-            <ul className={styles.outcomes}>
-              {course.outcomes.map((outcome) => (
-                <li key={outcome}>{outcome}</li>
-              ))}
-            </ul>
-          </section>
+          {course.outcomes.length > 0 && (
+            <section className={styles.card} aria-labelledby="outcomes-heading">
+              <h2 id="outcomes-heading">What you will have at the end</h2>
+              <ul className={styles.outcomes}>
+                {course.outcomes.map((outcome) => (
+                  <li key={outcome}>{outcome}</li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section className={styles.card} aria-labelledby="sources-heading">
             <h2 id="sources-heading">Drawn from</h2>
             <SourceStreams streams={sourceStreams(course)} />
@@ -195,7 +201,7 @@ export function CourseView({ course, progress, viewer }: Props) {
 }
 
 /** Where a lesson comes from: a stream and its time range, or the course video itself. */
-function LessonSource({ lesson }: { lesson: Lesson }) {
+function LessonSource({ lesson }: { lesson: PlayableLesson }) {
   if (lesson.kind === "video") {
     return (
       <>

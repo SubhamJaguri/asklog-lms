@@ -4,7 +4,10 @@
  * count per stream, the course's modules) is left out rather than invented.
  */
 import type {
+  CourseOutput,
   CourseSummary as CatalogCourse,
+  Lesson as CatalogLesson,
+  LessonUnavailableReason,
   SearchOutput,
   SectionSummary,
   TopicOutput,
@@ -15,9 +18,11 @@ import type {
 import { newestFirst, sectionLength } from "./sections";
 import type {
   Category,
+  CourseDetail,
   CourseSummary,
   LadderStep,
   LengthFilter,
+  Lesson,
   SearchHit,
   SearchQuery,
   SearchResponse,
@@ -67,6 +72,59 @@ export function toCourse(c: CatalogCourse): CourseSummary {
     streamCount: c.streamCount,
     videoCount: 0,
     modules: [],
+  };
+}
+
+/** Why a lesson cannot play, as the course page says it after "Unavailable: ". */
+const UNAVAILABLE: Record<LessonUnavailableReason, string> = {
+  removed: "the video was removed from YouTube",
+  unlisted: "the video is no longer public on YouTube",
+  not_embeddable: "the video can no longer be played here",
+  not_ready: "the video is not ready yet",
+  other_channel: "the video is on another channel",
+  hidden: "hidden by the streamer",
+};
+
+function toLesson(l: CatalogLesson): Lesson {
+  const title = l.title ?? "Untitled lesson";
+  if (!l.available || !l.video) {
+    return { kind: "unavailable", id: l.id, title, reason: UNAVAILABLE[l.unavailableReason ?? "hidden"] };
+  }
+  const video = toVideo(l.video);
+  if (l.kind === "video") return { kind: "video", id: l.id, title, video, chapters: [], summary: null, level: null };
+  return {
+    kind: "section",
+    id: l.id,
+    title,
+    section: {
+      id: l.sectionId ?? l.id,
+      video,
+      startSeconds: l.startSeconds ?? 0,
+      endSeconds: l.endSeconds,
+      title,
+      level: null,
+      topics: [],
+    },
+  };
+}
+
+/**
+ * catalog/course as the course page draws it. The api does not send outcomes,
+ * a short title or chapters yet; the page leaves those out.
+ */
+export function toCourseDetail(out: CourseOutput): CourseDetail {
+  const modules = out.modules.map((m) => ({ id: m.id, title: m.title, lessons: m.lessons.map(toLesson) }));
+  const lessons = modules.flatMap((m) => m.lessons);
+  const cover = lessons.find((l) => l.kind !== "unavailable");
+  const { course } = out;
+  return {
+    ...toCourse(course),
+    coverVideoId: course.coverUrl || !cover ? null : (cover.kind === "section" ? cover.section.video : cover.video).externalId,
+    goal: course.description || course.goal,
+    publishedAt: course.publishedAt,
+    videoCount: lessons.filter((l) => l.kind === "video").length,
+    outcomes: [],
+    modules,
   };
 }
 
