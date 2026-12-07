@@ -15,7 +15,8 @@ export interface Video {
   /** A live stream archive, or an upload such as a course video. */
   kind: "live" | "upload";
   publishedAt: string;
-  durationSeconds: number;
+  /** Unknown until the ingest has the video's details. */
+  durationSeconds: number | null;
   viewCount?: number;
 }
 
@@ -29,7 +30,8 @@ export interface Section {
   id: string;
   video: Video;
   startSeconds: number;
-  endSeconds: number;
+  /** Null for the last chapter of a video: it runs to the video's end. */
+  endSeconds: number | null;
   title: string;
   summary?: string;
   level: Level;
@@ -70,7 +72,7 @@ export interface CourseSummary {
   level: Level;
   coverVideoId: string;
   lessonCount: number;
-  durationSeconds: number;
+  durationSeconds: number | null;
   streamCount: number;
   videoCount: number;
   /** Lesson counts per module, in order. */
@@ -94,8 +96,8 @@ export interface CourseProgress {
     videoId: string;
     publishedAt: string;
     startSeconds?: number;
-    endSeconds?: number;
-    durationSeconds: number;
+    endSeconds?: number | null;
+    durationSeconds: number | null;
   };
 }
 

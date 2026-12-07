@@ -60,6 +60,7 @@ export function Home() {
               variant="hero"
               placeholder="Try postgres connections, cursor pagination, codex worktrees"
               placeholderShort="Try postgres connections"
+              shortcut
               className={styles.search}
             />
             <div className={styles.popular}>
@@ -130,7 +131,10 @@ export function Home() {
                   {data.recent.map((s) => (
                     <li key={s.id}>
                       <a href={`https://www.youtube.com/watch?v=${s.externalId}`} target="_blank" rel="noreferrer" className={styles.recentLink}>
-                        <VideoThumb youtubeId={s.externalId} badge={formatTimecode(s.durationSeconds)} />
+                        <VideoThumb
+                          youtubeId={s.externalId}
+                          badge={s.durationSeconds === null ? undefined : formatTimecode(s.durationSeconds)}
+                        />
                         <span className={styles.recentTitle}>{s.title.replace(/\s*🔴 LIVE$/u, "")}</span>
                       </a>
                       <p className="t-mono c-2">
@@ -202,9 +206,11 @@ function Continue({ courses, progress }: { courses: CourseSummary[]; progress: C
   const next = current.next;
   const moduleIndex = course.modules.findIndex((m) => m.title === next.module);
   const range =
-    next.startSeconds !== undefined && next.endSeconds !== undefined
+    next.startSeconds !== undefined && next.endSeconds != null
       ? formatRange(next.startSeconds, next.endSeconds)
-      : formatTimecode(next.durationSeconds);
+      : next.durationSeconds !== null
+        ? formatTimecode(next.durationSeconds)
+        : undefined;
   return (
     <div className={styles.card}>
       <p className={`${styles.eyebrow} t-eyebrow`}>Continue your course</p>
@@ -225,7 +231,13 @@ function Continue({ courses, progress }: { courses: CourseSummary[]; progress: C
           {next.title}
         </p>
         <p className={`${styles.wide} t-mono c-2`}>
-          {next.kind === "section" ? "stream" : "video"} · {formatDate(next.publishedAt)} · {formatTimecode(next.durationSeconds)}
+          {[
+            next.kind === "section" ? "stream" : "video",
+            formatDate(next.publishedAt),
+            next.durationSeconds !== null && formatTimecode(next.durationSeconds),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       </div>
       <Button href={lessonHref(course.slug, next.id)} variant="amber" icon="play" block className={styles.resume}>
@@ -248,7 +260,8 @@ function FirstVisit({ course }: { course?: CourseSummary }) {
           <span>
             <span className={styles.firstCourseTitle}>{course.title}</span>
             <span className="t-mono c-2">
-              {course.lessonCount} lessons · {formatLength(course.durationSeconds)}
+              {course.lessonCount} lessons
+              {course.durationSeconds !== null && ` · ${formatLength(course.durationSeconds)}`}
             </span>
           </span>
         </Link>
@@ -272,6 +285,8 @@ function ContinueSkeleton() {
 }
 
 function JustIndexed({ stream }: { stream: StreamDetail }) {
+  const duration = stream.durationSeconds;
+  const hours = (duration ?? stream.sections.at(-1)?.startSeconds ?? 0) >= 3600;
   const shown = (stream.sections.some((s) => s.isPick) ? stream.sections.filter((s) => s.isPick) : stream.sections).slice(0, 6);
   return (
     <section className={`${styles.block} ${styles.desktopOnly}`} aria-labelledby="latest">
@@ -280,14 +295,23 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
         title="Just indexed"
         aside={
           <span className="t-mono">
-            streamed {formatDate(stream.publishedAt)} · {formatTimecode(stream.durationSeconds)} ·{" "}
-            {plural(stream.sections.length, "section")}
+            {[
+              `streamed ${formatDate(stream.publishedAt)}`,
+              duration !== null && formatTimecode(duration),
+              plural(stream.sections.length, "section"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         }
       />
       <div className={`${styles.card} ${styles.latest}`}>
         <div className={styles.latestHead}>
-          <VideoThumb youtubeId={stream.externalId} badge={formatTimecode(stream.durationSeconds)} className={styles.latestThumb} />
+          <VideoThumb
+            youtubeId={stream.externalId}
+            badge={duration === null ? undefined : formatTimecode(duration)}
+            className={styles.latestThumb}
+          />
           <div>
             <h3 className={styles.latestTitle}>{stream.title.replace(/\s*🔴 LIVE$/u, "")}</h3>
             {stream.summary && <p className={`${styles.latestSummary} c-2`}>{stream.summary}</p>}
@@ -296,23 +320,28 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
             )}
           </div>
         </div>
-        <SegmentRibbon
-          size="sm"
-          duration={stream.durationSeconds}
-          segments={stream.sections.map((s) => ({
-            id: s.id,
-            start: s.startSeconds,
-            end: s.endSeconds,
-            title: s.title,
-            state: "unwatched",
-            href: sectionHref(s.id),
-          }))}
-        />
-        <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
-          <span>0:00</span>
-          <span>{plural(stream.sections.length, "section")}</span>
-          <span>{formatTimecode(stream.durationSeconds)}</span>
-        </div>
+        {/* The ribbon is the whole stream, so it needs the stream's length. */}
+        {duration !== null && (
+          <>
+            <SegmentRibbon
+              size="sm"
+              duration={duration}
+              segments={stream.sections.map((s) => ({
+                id: s.id,
+                start: s.startSeconds,
+                end: s.endSeconds ?? duration,
+                title: s.title,
+                state: "unwatched",
+                href: sectionHref(s.id),
+              }))}
+            />
+            <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
+              <span>0:00</span>
+              <span>{plural(stream.sections.length, "section")}</span>
+              <span>{formatTimecode(duration)}</span>
+            </div>
+          </>
+        )}
         <ul className={styles.moments}>
           {shown.map((s) => (
             <li key={s.id}>
@@ -320,7 +349,7 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
                 seconds={s.startSeconds}
                 href={sectionHref(s.id)}
                 label={s.title}
-                hours={stream.durationSeconds >= 3600}
+                hours={hours}
               />
               <Link href={sectionHref(s.id)} className={styles.momentTitle}>
                 {s.title}

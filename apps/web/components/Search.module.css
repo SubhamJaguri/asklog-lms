@@ -316,19 +316,24 @@
     scrollbar-width: none;
   }
 
+  .phoneFilters > * {
+    flex-shrink: 0;
+  }
+
   .phoneFilters :global(select) {
-    height: 34px;
     padding-right: 12px;
-    font-size: 14px;
   }
 
   .phoneFilters :global(svg) {
     display: none;
   }
 
-  .sortChip :global(select) {
+  .sortChip::before {
     background: var(--ink);
     border-color: var(--ink);
+  }
+
+  .sortChip :global(select) {
     color: var(--on-ink);
     font-weight: 600;
   }

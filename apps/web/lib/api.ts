@@ -1,7 +1,8 @@
 /*
- * Data for the pages, from the api at NEXT_PUBLIC_API_URL. Without it (local
- * development, previews) the same calls are answered from sample data
- * (lib/sampleApi.ts), so pages never know which one they read.
+ * Data for the pages, from the api at NEXT_PUBLIC_API_URL (learn-api.asklog.ai
+ * in production). Without it (local development, a UI-only deploy) the same
+ * calls are answered from sample data (lib/sampleApi.ts), so pages never know
+ * which one they read.
  */
 import { sampleApi } from "./sampleApi";
 import type {
@@ -40,47 +41,69 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? ""
 
 export class ApiError extends Error {
   constructor(
-    readonly status: number,
+    readonly code: string,
     message: string,
   ) {
     super(message);
   }
 }
 
-async function get<T>(path: string, init?: { optional?: boolean; auth?: boolean }): Promise<T | null> {
-  const response = await fetch(`${API_URL}${path}`, {
-    headers: { accept: "application/json" },
-    credentials: init?.auth ? "include" : "omit",
+/** The api's answer: its output, or an error with a code to branch on. */
+type Envelope<T> = { status: "ok"; output: T } | { status: "error"; errorMessage: string; errorCode?: string };
+
+/**
+ * Calls one api procedure: POST /<group>/<name> with a JSON body, answered in
+ * the envelope above. Stands in for the shared client until packages/contracts
+ * carries it.
+ */
+async function call<T>(procedure: string, input: object = {}, { auth = false } = {}): Promise<T> {
+  const response = await fetch(`${API_URL}/${procedure}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    credentials: auth ? "include" : "omit",
+    body: JSON.stringify(input),
   });
-  if (init?.optional && (response.status === 404 || response.status === 401)) return null;
-  if (!response.ok) throw new ApiError(response.status, `${path} answered ${response.status}`);
-  return (await response.json()) as T;
-}
-
-async function must<T>(path: string): Promise<T> {
-  return (await get<T>(path)) as T;
-}
-
-function query(q: SearchQuery): string {
-  const params = new URLSearchParams({ q: q.q });
-  for (const key of ["level", "length", "time", "sort"] as const) {
-    const value = q[key];
-    if (value) params.set(key, value);
+  let envelope: Envelope<T>;
+  try {
+    envelope = (await response.json()) as Envelope<T>;
+  } catch {
+    throw new ApiError(`http_${response.status}`, `${procedure} answered ${response.status} without an envelope`);
   }
-  return params.toString();
+  if (envelope.status === "ok") return envelope.output;
+  throw new ApiError(envelope.errorCode ?? `http_${response.status}`, envelope.errorMessage);
 }
 
-const httpApi: Api = {
-  overview: () => must("/stats"),
-  categories: () => must("/topics"),
-  topic: (slug) => get(`/topics/${encodeURIComponent(slug)}`, { optional: true }),
-  courses: () => must("/courses"),
-  streams: ({ limit }) => must(`/videos?kind=live&limit=${limit}`),
-  stream: (id) => get(`/videos/${encodeURIComponent(id)}`, { optional: true }),
-  search: (q) => must(`/search?${query(q)}`),
-  viewer: () => get("/me", { optional: true, auth: true }),
-  progress: async () => (await get<CourseProgress[]>("/me/progress", { optional: true, auth: true })) ?? [],
-  watched: async () => (await get<string[]>("/me/watched", { optional: true, auth: true })) ?? [],
+/** A record that may not exist: null for not_found, the error otherwise. */
+async function maybe<T>(procedure: string, input: object): Promise<T | null> {
+  try {
+    return await call<T>(procedure, input);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "not_found") return null;
+    throw error;
+  }
+}
+
+/** The signed-in learner's data: signed out reads as empty, not as a failure. */
+async function mine<T>(procedure: string, empty: T): Promise<T> {
+  try {
+    return await call<T>(procedure, {}, { auth: true });
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "unauthenticated" || error.code === "http_401")) return empty;
+    throw error;
+  }
+}
+
+const rpcApi: Api = {
+  overview: () => call("catalog/stats"),
+  categories: () => call("catalog/topics"),
+  topic: (slug) => maybe("catalog/topic", { slug }),
+  courses: () => call("catalog/courses"),
+  streams: ({ limit }) => call("catalog/videos", { kind: "live", limit }),
+  stream: (id) => maybe("catalog/video", { id }),
+  search: (query) => call("catalog/search", query),
+  viewer: () => mine<Viewer | null>("account/me", null),
+  progress: () => mine<CourseProgress[]>("progress/courses", []),
+  watched: () => mine<string[]>("progress/watched", []),
 };
 
-export const api: Api = API_URL ? httpApi : sampleApi;
+export const api: Api = API_URL ? rpcApi : sampleApi;

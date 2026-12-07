@@ -234,7 +234,7 @@
 .latestAxis {
   display: flex;
   justify-content: space-between;
-  margin-top: 8px;
+  margin-top: -6px;
   font-size: 11px;
   font-weight: 400;
   color: var(--text-3);

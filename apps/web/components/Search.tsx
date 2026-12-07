@@ -353,7 +353,8 @@ function Sidebar({ data }: { data: SearchResponse }) {
             <span className={`${styles.eyebrow} t-eyebrow`}>Course</span>
             <span className={styles.courseTitle}>{data.course.title}</span>
             <span className="t-mono c-2">
-              {plural(data.course.lessonCount, "lesson")} · {formatLength(data.course.durationSeconds)}
+              {plural(data.course.lessonCount, "lesson")}
+              {data.course.durationSeconds !== null && ` · ${formatLength(data.course.durationSeconds)}`}
             </span>
           </span>
         </Link>

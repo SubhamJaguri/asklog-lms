@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { formatDate, formatRange, formatTimecode } from "@asklog-lms/design";
+import { formatDate, formatTimecode } from "@asklog-lms/design";
+import { sectionEnd, sectionLength, sectionRange } from "@/lib/sections";
 import type { Quote as QuoteData, Section } from "@/lib/types";
 import { Button, ButtonTime } from "./Button";
 import { Chip } from "./Chip";
@@ -29,21 +30,27 @@ interface SectionCardProps {
  */
 export function SectionCard({ section, quote, href, streamHref, topicHref, pickLabel }: SectionCardProps) {
   const { video } = section;
-  const range = formatRange(section.startSeconds, section.endSeconds);
-  const left = (section.startSeconds / video.durationSeconds) * 100;
-  const width = ((section.endSeconds - section.startSeconds) / video.durationSeconds) * 100;
+  const range = sectionRange(section);
+  const length = sectionLength(section);
+  const end = sectionEnd(section);
+  // The ribbon needs the stream's length; without it the card leaves it out.
+  const duration = video.durationSeconds;
+  const left = duration ? (section.startSeconds / duration) * 100 : 0;
+  const width = duration && end !== null ? ((end - section.startSeconds) / duration) * 100 : 0;
   return (
     <article className={styles.card}>
       <Link href={href} className={styles.thumbLink} tabIndex={-1} aria-hidden="true">
         <VideoThumb
           youtubeId={video.externalId}
-          badge={formatTimecode(section.endSeconds - section.startSeconds)}
+          badge={length === null ? undefined : formatTimecode(length)}
           badgeNarrow={range}
           className={styles.thumb}
         >
-          <span className={styles.miniTrack}>
-            <span style={{ left: `${left}%`, width: `max(${width}%, 10px)` }} />
-          </span>
+          {duration ? (
+            <span className={styles.miniTrack}>
+              <span style={{ left: `${left}%`, width: `max(${width}%, 10px)` }} />
+            </span>
+          ) : null}
         </VideoThumb>
       </Link>
       <div className={styles.body}>
@@ -65,9 +72,11 @@ export function SectionCard({ section, quote, href, streamHref, topicHref, pickL
             <Quote quote={quote} />
           </div>
         )}
-        <div className={styles.ribbon}>
-          <SpanRibbon duration={video.durationSeconds} start={section.startSeconds} end={section.endSeconds} />
-        </div>
+        {duration && end !== null ? (
+          <div className={styles.ribbon}>
+            <SpanRibbon duration={duration} start={section.startSeconds} end={end} />
+          </div>
+        ) : null}
         <div className={styles.actions}>
           <Button href={href} variant="amber" icon="play" className={styles.play}>
             Play from <ButtonTime>{formatTimecode(section.startSeconds)}</ButtonTime>

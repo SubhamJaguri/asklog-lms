@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { formatDate, formatLength, formatRange, formatTimecode, plural, youtubeUrl } from "@asklog-lms/design";
+import { formatDate, formatLength, formatTimecode, plural, youtubeUrl } from "@asklog-lms/design";
 import { SectionHeading } from "@/components/site/SectionHeading";
 import { buttonClass } from "@/components/ui/Button";
 import { Chip, FilterChip } from "@/components/ui/Chip";
@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { api } from "@/lib/api";
 import { categoryHref, courseHref, sectionHref, topicHref } from "@/lib/links";
 import type { CourseProgress, LadderStep, Level, Section, TopicDetail } from "@/lib/types";
+import { longVideo, sectionLength, sectionRange } from "@/lib/sections";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Topic.module.css";
 
@@ -94,7 +95,7 @@ export function Topic() {
 function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: string[]; progress: CourseProgress[] }) {
   const done = new Set(watched);
   const nextId = topic.ladder.find((step) => !done.has(step.section.id))?.section.id;
-  const ladderSeconds = topic.ladder.reduce((n, s) => n + s.section.endSeconds - s.section.startSeconds, 0);
+  const ladderSeconds = topic.ladder.reduce((n, s) => n + (sectionLength(s.section) ?? 0), 0);
   return (
     <main className={styles.page}>
       <div className="container">
@@ -196,7 +197,8 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
                               <Progress done={p.done} total={p.total} />
                             ) : (
                               <span className="t-mono c-2">
-                                {plural(c.lessonCount, "lesson")} · {formatLength(c.durationSeconds)}
+                                {plural(c.lessonCount, "lesson")}
+                                {c.durationSeconds !== null && ` · ${formatLength(c.durationSeconds)}`}
                               </span>
                             )}
                           </span>
@@ -240,7 +242,7 @@ function Stat({ value, label }: { value: string; label: string }) {
 }
 
 function LadderCard({ section, state }: { section: Section; state: "done" | "next" | "todo" }) {
-  const length = formatTimecode(section.endSeconds - section.startSeconds);
+  const seconds = sectionLength(section);
   const href = sectionHref(section.id);
   return (
     <div className={styles.step}>
@@ -253,7 +255,7 @@ function LadderCard({ section, state }: { section: Section; state: "done" | "nex
         </h3>
         <p className={`${styles.stepMeta} t-small`}>
           Stream, {formatDate(section.video.publishedAt, { short: true })} ·{" "}
-          <span className="t-mono">{formatRange(section.startSeconds, section.endSeconds)}</span>
+          <span className="t-mono">{sectionRange(section)}</span>
         </p>
         {state === "done" && <p className={styles.watched}>Watched</p>}
         {state === "next" && <p className={styles.upNext}>Up next</p>}
@@ -263,7 +265,7 @@ function LadderCard({ section, state }: { section: Section; state: "done" | "nex
         aria-hidden="true"
       >
         <Icon name="play" size={12} />
-        <span className="t-mono">{length}</span>
+        {seconds !== null && <span className="t-mono">{formatTimecode(seconds)}</span>}
       </span>
     </div>
   );
@@ -278,7 +280,7 @@ const ORDERS: [Order, string][] = [
 const LEVEL_ORDER: Record<Level, number> = { beginner: 0, intermediate: 1, advanced: 2 };
 
 function sortSections(sections: Section[], order: Order): Section[] {
-  const length = (s: Section) => s.endSeconds - s.startSeconds;
+  const length = (s: Section) => sectionLength(s) ?? 0;
   return [...sections].sort((a, b) => {
     if (order === "easiest") return LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || length(a) - length(b);
     if (order === "longest") return length(b) - length(a);
@@ -332,9 +334,11 @@ function AllSections({ sections }: { sections: Section[] }) {
                     seconds={s.startSeconds}
                     href={sectionHref(s.id)}
                     label={s.title}
-                    hours={s.video.durationSeconds >= 3600}
+                    hours={longVideo(s)}
                   />
-                  <span className="t-mono c-2">{formatTimecode(s.endSeconds - s.startSeconds)}</span>
+                  {sectionLength(s) !== null && (
+                    <span className="t-mono c-2">{formatTimecode(sectionLength(s) ?? 0)}</span>
+                  )}
                 </td>
               </tr>
             ))}

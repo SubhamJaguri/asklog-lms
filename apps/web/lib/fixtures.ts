@@ -111,7 +111,7 @@ export const categories: Category[] = [
 
 export const topicDescriptions: Record<string, string> = {
   postgres:
-    "Running Postgres yourself, for real apps. Why serverless runs it out of connections, pgBouncer in front, the database on its own server, roles, backups and regions. Covered across seven streams of the Notesing build.",
+    "Running Postgres yourself, for real apps. Why serverless runs it out of connections, pgBouncer in front, the database on its own server, roles, backups and regions. Covered across seven streams of the same app's build.",
   pgbouncer: "A connection pooler in front of Postgres: transaction mode, pool sizes, and what breaks without it.",
 };
 
@@ -203,8 +203,8 @@ export const sectionById = (id: string) => sections.find((s) => s.id === id);
 
 export const streamSummaries: Record<string, string> = {
   "yXexD_tbW-c":
-    "Notesing's invoices API, live: cursor pagination for GET /invoices without breaking ?page, then structured error codes on every 4xx response.",
-  "g8xYFPCz1gY": "A k6 load test on Notesing's API until Postgres runs out of connections, then pgBouncer in transaction mode.",
+    "The app's invoices API, live: cursor pagination for GET /invoices without breaking ?page, then structured error codes on every 4xx response.",
+  "g8xYFPCz1gY": "A k6 load test on the app's API until Postgres runs out of connections, then pgBouncer in transaction mode.",
 };
 
 export const courses: CourseSummary[] = [

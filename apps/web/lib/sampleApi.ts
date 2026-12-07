@@ -16,6 +16,7 @@ import {
   watched,
 } from "./fixtures";
 import type { FixtureSection } from "./fixtures";
+import { sectionLength } from "./sections";
 import type { Api } from "./api";
 import type { LadderStep, SearchQuery, SearchResponse, Section, Stream, TopicDetail, TopicSummary } from "./types";
 
@@ -63,7 +64,7 @@ function summary(slug: string): TopicSummary | undefined {
     description: topicDescriptions[slug] ?? `Every section that teaches ${ref.name}, from the streams.`,
     category: { slug: category.slug, name: category.name },
     sectionCount: covered.length,
-    totalSeconds: covered.reduce((n, s) => n + s.endSeconds - s.startSeconds, 0),
+    totalSeconds: covered.reduce((n, s) => n + (sectionLength(s) ?? 0), 0),
   };
 }
 
@@ -74,7 +75,7 @@ function search({ q, level, length = "any", time = "any", sort = "best" }: Searc
   const scored = sections
     .map((s) => ({ s, score: score(s, terms) }))
     .filter(({ s, score }) => {
-      const len = s.endSeconds - s.startSeconds;
+      const len = (sectionLength(s) ?? 0);
       return (
         score > 0 &&
         (!level || s.level === level) &&
@@ -85,7 +86,7 @@ function search({ q, level, length = "any", time = "any", sort = "best" }: Searc
     });
   scored.sort((a, b) => {
     if (sort === "newest") return b.s.video.publishedAt.localeCompare(a.s.video.publishedAt);
-    if (sort === "shortest") return a.s.endSeconds - a.s.startSeconds - (b.s.endSeconds - b.s.startSeconds);
+    if (sort === "shortest") return (sectionLength(a.s) ?? 0) - (sectionLength(b.s) ?? 0);
     return b.score - a.score || b.s.video.publishedAt.localeCompare(a.s.video.publishedAt);
   });
   const hits = scored.map(({ s }) => ({
@@ -99,7 +100,7 @@ function search({ q, level, length = "any", time = "any", sort = "best" }: Searc
     query: q,
     total: hits.length,
     streamCount: new Set(hits.map((h) => h.section.video.id)).size,
-    totalSeconds: hits.reduce((n, h) => n + h.section.endSeconds - h.section.startSeconds, 0),
+    totalSeconds: hits.reduce((n, h) => n + (sectionLength(h.section) ?? 0), 0),
     hits,
     topic,
     course,
