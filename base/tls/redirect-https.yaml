@@ -1,0 +1,11 @@
+# Sends plain HTTP to HTTPS. Requests that already arrived over HTTPS pass
+# through, so both routers (web and websecure) can use it. cert-manager's
+# challenge ingress does not, so HTTP-01 still answers on port 80.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true

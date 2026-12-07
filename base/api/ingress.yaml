@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: asklog-lms-api
+  annotations:
+    cert-manager.io/issuer: letsencrypt
+    # <namespace>-<middleware name>@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: asklog-lms-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [learn-api.asklog.ai]
+      secretName: learn-api-asklog-ai-tls
+  rules:
+    - host: learn-api.asklog.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: asklog-lms-api
+                port:
+                  name: http
