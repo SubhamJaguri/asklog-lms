@@ -13,7 +13,7 @@ import type {
   TopicsOutput,
   VideoOutput,
 } from "@asklog-lms/contracts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
@@ -275,5 +275,81 @@ describe("catalog/video", () => {
     const [gone] = await db().select({ id: videos.id }).from(videos).where(eq(videos.externalId, "sample00004"));
     expect(await call("video", { id: gone!.id })).toMatchObject({ status: "error", errorCode: "NOT_FOUND" });
     expect(await call("video", { id: "sample00001" })).toMatchObject({ status: "error", errorCode: "INVALID_INPUT" });
+  });
+});
+
+describe("a video viewers may not see", () => {
+  const hidden = "sample00001";
+  const states = {
+    unlisted: { availability: "unavailable", privacyStatus: "unlisted", unavailableReason: "unlisted", unavailableSince: new Date() },
+    unconfirmed: { playbackConfirmedAt: null, playbackConfirmedBy: null },
+    excluded: { excluded: true },
+  } as const;
+  const visibleAgain = {
+    availability: "available",
+    privacyStatus: "public",
+    unavailableReason: null,
+    unavailableSince: null,
+    playbackConfirmedAt: new Date(),
+    playbackConfirmedBy: "streamer",
+    excluded: false,
+  } as const;
+
+  async function raw(fn: string, input: unknown): Promise<string> {
+    const response = await fetch(`${base}/catalog/${fn}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    return response.text();
+  }
+
+  for (const [state, change] of Object.entries(states)) {
+    it(`leaves no trace of an ${state} video on any path`, async () => {
+      const [video] = await db().select({ id: videos.id }).from(videos).where(eq(videos.externalId, hidden));
+      // Visible first, so each path below is known to reach it.
+      expect(await raw("search", { query: "argo or k3s" })).toContain(hidden);
+
+      await db().update(videos).set(change).where(eq(videos.externalId, hidden));
+      const answers = {
+        search: await raw("search", { query: "argo or k3s or deploy or install" }),
+        topics: await raw("topics", {}),
+        "topic argo-cd": await raw("topic", { slug: "argo-cd" }),
+        "topic kubernetes": await raw("topic", { slug: "kubernetes" }),
+        courses: await raw("courses", {}),
+        course: await raw("course", { slug: "ship-to-k3s" }),
+        video: await raw("video", { id: video!.id }),
+      };
+      for (const [path, text] of Object.entries(answers)) {
+        expect(text, path).not.toContain(hidden);
+        expect(text, path).not.toContain(video!.id);
+        expect(text, path).not.toContain("Deploying a Next.js app to k3s with Argo CD");
+      }
+      expect(JSON.parse(answers.video)).toMatchObject({ status: "error", errorCode: "NOT_FOUND" });
+
+      await db().update(videos).set(visibleAgain).where(eq(videos.externalId, hidden));
+    });
+  }
+});
+
+describe("paging stops at the deepest page a caller may ask for", () => {
+  it("says there is no more when the next offset would be past the limit", async () => {
+    const [video] = await db().select({ id: videos.id }).from(videos).where(eq(videos.externalId, "sample00002"));
+    const many = Array.from({ length: 1002 }, (_, i) => ({
+      videoId: video!.id,
+      startSeconds: 40_000 + i * 10,
+      endSeconds: 40_000 + i * 10 + 5,
+      title: `Zyzzyva ${i}`,
+      source: "manual" as const,
+      status: "approved" as const,
+    }));
+    await db().insert(sections).values(many);
+    try {
+      expect((await ok<SearchOutput>("search", { query: "zyzzyva", limit: 1, offset: 999 })).page.hasMore).toBe(true);
+      expect((await ok<SearchOutput>("search", { query: "zyzzyva", limit: 1, offset: 1000 })).page.hasMore).toBe(false);
+      expect(await call("search", { query: "zyzzyva", limit: 1, offset: 1001 })).toMatchObject({ errorCode: "INVALID_INPUT" });
+    } finally {
+      await db().delete(sections).where(sql`${sections.title} like 'Zyzzyva %'`);
+    }
   });
 });

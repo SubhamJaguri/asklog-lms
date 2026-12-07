@@ -8,7 +8,7 @@ import type { Server } from "node:http";
 import type { Envelope } from "@asklog-lms/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { resetBudgets, spend } from "../src/core/budget.js";
+import { MAX_CLIENT_COUNTERS, clientCounters, resetBudgets, spend } from "../src/core/budget.js";
 import { functions } from "../src/functions/index.js";
 import { useTestDatabase } from "./helpers/database.js";
 
@@ -61,5 +61,20 @@ describe("spend", () => {
     expect([spend("f", "b", budget, 3), spend("f", "c", budget, 4)]).toEqual([true, false]);
     expect(spend("g", "a", budget, 5)).toBe(true);
     expect(spend("f", "a", budget, 60_000)).toBe(true);
+  });
+
+  it("adds no counter for a call the shared budget refuses", () => {
+    for (let i = 0; i < 3; i++) expect(spend("f", `client-${i}`, budget, 0)).toBe(true);
+    for (let i = 3; i < 1000; i++) expect(spend("f", `client-${i}`, budget, 0)).toBe(false);
+    expect(clientCounters()).toBe(3);
+  });
+
+  it("keeps at most a fixed number of client counters, dropping the oldest", () => {
+    const roomy = { perClient: 1, total: Number.MAX_SAFE_INTEGER };
+    for (let i = 0; i <= MAX_CLIENT_COUNTERS; i++) spend("f", `client-${i}`, roomy, 0);
+    expect(clientCounters()).toBe(MAX_CLIENT_COUNTERS);
+    // The oldest was dropped, so it starts a fresh minute; the newest is still counted.
+    expect(spend("f", "client-0", roomy, 1)).toBe(true);
+    expect(spend("f", `client-${MAX_CLIENT_COUNTERS}`, roomy, 1)).toBe(false);
   });
 });

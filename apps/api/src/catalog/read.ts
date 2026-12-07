@@ -26,6 +26,7 @@ import type {
   searchInputSchema,
   topicInputSchema,
 } from "@asklog-lms/contracts";
+import { PAGE_OFFSET_MAX } from "@asklog-lms/contracts";
 import { and, asc, count, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import { ApiError } from "../core/errors.js";
@@ -163,8 +164,13 @@ export async function search(input: z.output<typeof searchInputSchema>): Promise
   const summaries = await withTopics(pageRows);
   return {
     results: summaries.map((section, i) => ({ section, match: matchParts(pageRows[i]!.passage) })),
-    page: { limit: input.limit, offset: input.offset, hasMore: rows.length > input.limit },
+    page: { limit: input.limit, offset: input.offset, hasMore: rows.length > input.limit && nextPageReachable(input) },
   };
+}
+
+/** Whether the next page's offset is one a caller may ask for. */
+function nextPageReachable(page: { limit: number; offset: number }): boolean {
+  return page.offset + page.limit <= PAGE_OFFSET_MAX;
 }
 
 function matchParts(passage: string): MatchPart[] {
@@ -318,7 +324,7 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
     sectionsPage: {
       limit: input.limit,
       offset: input.offset,
-      hasMore: input.offset + sectionRows.length < (stats?.sections ?? 0),
+      hasMore: input.offset + sectionRows.length < (stats?.sections ?? 0) && nextPageReachable(input),
     },
     related,
     courses: courseList,
