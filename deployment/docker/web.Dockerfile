@@ -16,11 +16,23 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm fetch --ignore-scripts
 
+# The site is static, so its addresses are fixed here and checked by
+# apps/web/next.config.mjs. SAMPLE_DATA=1 is the UI-only deploy: pages read
+# the built-in sample data until the api serves the catalog; set it to 0 then.
+ARG NEXT_PUBLIC_SITE_URL=https://learn.asklog.ai
+ARG NEXT_PUBLIC_API_URL=https://learn-api.asklog.ai
+ARG NEXT_PUBLIC_SAMPLE_DATA=1
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
+    NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_SAMPLE_DATA=$NEXT_PUBLIC_SAMPLE_DATA
+
 COPY . .
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --offline --filter @asklog-lms/web... \
  && pnpm --filter @asklog-lms/web... build \
- && test -f apps/web/out/index.html
+ && for f in index.html 404.html 500.html robots.txt sitemap.xml icon.svg; do \
+      test -f "apps/web/out/$f" || { echo "missing out/$f" >&2; exit 1; }; \
+    done
 
 # Runs as uid 101 on port 8080; writes only to /tmp (an emptyDir in Kubernetes).
 FROM nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
