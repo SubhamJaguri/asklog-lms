@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --port 5020",
+    "dev": "NEXT_PUBLIC_SAMPLE_DATA=${NEXT_PUBLIC_SAMPLE_DATA:-1} next dev --port 5020",
     "build": "next build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@asklog-lms/contracts": "workspace:*",
     "@asklog-lms/design": "workspace:*",
     "next": "^16.4.6",
     "react": "^19.3.0",

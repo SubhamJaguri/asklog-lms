@@ -1,10 +1,12 @@
 /*
  * Data for the pages, from the api at NEXT_PUBLIC_API_URL (learn-api.asklog.ai
- * in production). Without it (local development, a UI-only deploy) the same
- * calls are answered from sample data (lib/sampleApi.ts), so pages never know
- * which one they read.
+ * by default). With NEXT_PUBLIC_SAMPLE_DATA=1 (local development, the UI-only
+ * deploy) the same calls are answered from sample data (lib/sampleApi.ts), so
+ * pages never know which one they read.
  */
+import { createApiClient, type CallApi } from "@asklog-lms/contracts";
 import { sampleApi } from "./sampleApi";
+import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
 import type {
   Category,
   CourseProgress,
@@ -37,10 +39,11 @@ export interface Api {
   watched(): Promise<string[]>;
 }
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "";
+export const API_URL = SITE_API_URL.replace(/\/$/, "");
 
 export class ApiError extends Error {
   constructor(
+    /** The envelope's errorCode, or "unreachable" when no usable answer came. */
     readonly code: string,
     message: string,
   ) {
@@ -48,47 +51,39 @@ export class ApiError extends Error {
   }
 }
 
-/** The api's answer: its output, or an error with a code to branch on. */
-type Envelope<T> = { status: "ok"; output: T } | { status: "error"; errorMessage: string; errorCode?: string };
+// Catalog calls need no account; the learner's own data travels with the
+// sign-in cookie.
+const publicCall = createApiClient({ baseUrl: API_URL, credentials: "omit" });
+const signedInCall = createApiClient({ baseUrl: API_URL, credentials: "include" });
 
-/**
- * Calls one api procedure: POST /<group>/<name> with a JSON body, answered in
- * the envelope above. Stands in for the shared client until packages/contracts
- * carries it.
- */
-async function call<T>(procedure: string, input: object = {}, { auth = false } = {}): Promise<T> {
-  const response = await fetch(`${API_URL}/${procedure}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    credentials: auth ? "include" : "omit",
-    body: JSON.stringify(input),
-  });
-  let envelope: Envelope<T>;
-  try {
-    envelope = (await response.json()) as Envelope<T>;
-  } catch {
-    throw new ApiError(`http_${response.status}`, `${procedure} answered ${response.status} without an envelope`);
-  }
-  if (envelope.status === "ok") return envelope.output;
-  throw new ApiError(envelope.errorCode ?? `http_${response.status}`, envelope.errorMessage);
+async function call<T>(fn: string, input: object = {}, client: CallApi = publicCall): Promise<T> {
+  const result = await client<T>(fn, input);
+  if (result.ok) return result.output;
+  throw new ApiError(result.code ?? result.kind, result.message);
 }
 
-/** A record that may not exist: null for not_found, the error otherwise. */
-async function maybe<T>(procedure: string, input: object): Promise<T | null> {
+/** A record that may not exist: null for NOT_FOUND, the error otherwise. */
+async function maybe<T>(fn: string, input: object): Promise<T | null> {
   try {
-    return await call<T>(procedure, input);
+    return await call<T>(fn, input);
   } catch (error) {
-    if (error instanceof ApiError && error.code === "not_found") return null;
+    if (error instanceof ApiError && error.code === "NOT_FOUND") return null;
     throw error;
   }
 }
 
-/** The signed-in learner's data: signed out reads as empty, not as a failure. */
-async function mine<T>(procedure: string, empty: T): Promise<T> {
+/**
+ * The signed-in learner's data. Signed out reads as empty, not as a failure,
+ * and so does a function the api does not offer yet (UNKNOWN_FUNCTION), so
+ * pages fall back to their signed-out view instead of an error.
+ */
+async function mine<T>(fn: string, empty: T): Promise<T> {
   try {
-    return await call<T>(procedure, {}, { auth: true });
+    return await call<T>(fn, {}, signedInCall);
   } catch (error) {
-    if (error instanceof ApiError && (error.code === "unauthenticated" || error.code === "http_401")) return empty;
+    if (error instanceof ApiError && (error.code === "UNAUTHENTICATED" || error.code === "UNKNOWN_FUNCTION")) {
+      return empty;
+    }
     throw error;
   }
 }
@@ -102,8 +97,9 @@ const rpcApi: Api = {
   stream: (id) => maybe("catalog/video", { id }),
   search: (query) => call("catalog/search", query),
   viewer: () => mine<Viewer | null>("account/me", null),
+  // One course's progress is progress/course; the list across courses is not offered yet.
   progress: () => mine<CourseProgress[]>("progress/courses", []),
   watched: () => mine<string[]>("progress/watched", []),
 };
 
-export const api: Api = API_URL ? rpcApi : sampleApi;
+export const api: Api = SAMPLE_DATA ? sampleApi : rpcApi;

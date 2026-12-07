@@ -60,11 +60,11 @@ describe("search engines", () => {
 });
 
 describe("status pages", () => {
-  it("sends a missing page home", () => {
+  it("offers search and home on a missing page", () => {
     render(<m.notFound.default />);
     expect(screen.getByRole("heading", { name: "Nothing at this link" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Search any topic" }).getAttribute("href")).toBe("/search");
     expect(screen.getByRole("link", { name: "Go to the home page" }).getAttribute("href")).toBe("/");
-    expect(screen.queryByRole("link", { name: /search/i })).toBeNull();
   });
 
   it("owns a server error", () => {
