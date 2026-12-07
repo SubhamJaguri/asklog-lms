@@ -64,6 +64,14 @@ describe("parseChapters", () => {
     expect(parseChapters(description, 300).map((c) => c.title)).toEqual(["A", "B", "C"]);
   });
 
+  it("returns nothing without a known length", () => {
+    const description = "0:00 Intro\n1:00 Setup\n2:00 Deploy";
+    for (const length of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
+      expect(parseChapters(description, length)).toEqual([]);
+    }
+    expect(parseChapters(description, 300)).toHaveLength(3);
+  });
+
   it("returns nothing unless the list follows YouTube's rules", () => {
     // No 0:00 start.
     expect(parseChapters("0:10 A\n1:00 B\n2:00 C", 300)).toEqual([]);

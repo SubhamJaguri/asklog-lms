@@ -33,12 +33,14 @@ export function parseTimestamp(text: string): number | null {
 /**
  * The chapters in a video description, by the rules YouTube applies itself,
  * so the result matches the chapters viewers see on YouTube. Returns an empty
- * list when the description has no valid chapter list.
+ * list when the description has no valid chapter list, or the video's length
+ * is not a known positive number (chapters always end inside a known length).
  *
  * Only the first run of timestamped lines that starts at 0:00 is read, so a
  * later list (say, "links mentioned at 12:30") does not join it.
  */
 export function parseChapters(description: string, durationSeconds: number): Chapter[] {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return [];
   const starts: { title: string; startSeconds: number }[] = [];
   let started = false;
 
