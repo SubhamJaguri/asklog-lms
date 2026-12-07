@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatLength, plural, youtubeUrl } from "@asklog-lms/design";
 import { Button } from "@/components/ui/Button";
 import { Chip, FilterChip, SelectChip } from "@/components/ui/Chip";
@@ -70,6 +70,8 @@ export function Search() {
   const more = later.key === key ? later : NO_LATER;
   const first = state.status === "ready" ? state.data : null;
   const data = first && withLater(query, first, more);
+  // Counts load-more requests, so only the latest one for this search lands.
+  const request = useRef(0);
 
   function showMore() {
     if (!data) return;
@@ -77,10 +79,14 @@ export function Search() {
     // Read the next page only once the matches in hand are all shown.
     if (count + PAGE * 3 <= data.total || data.nextOffset === null || more.status === "loading") return;
     const offset = data.nextOffset;
+    const id = ++request.current;
     setLater({ ...more, key, status: "loading" });
+    // An answer for an earlier search, or an earlier request, is dropped.
+    const land = (update: (prev: Later) => Later) =>
+      setLater((prev) => (request.current === id && prev.key === key ? update(prev) : prev));
     api.search(query, offset).then(
-      (next) => setLater({ key, hits: [...more.hits, ...next.hits], nextOffset: next.nextOffset, status: "idle" }),
-      () => setLater({ ...more, key, status: "failed" }),
+      (next) => land((prev) => ({ key, hits: [...prev.hits, ...next.hits], nextOffset: next.nextOffset, status: "idle" })),
+      () => land((prev) => ({ ...prev, status: "failed" })),
     );
   }
 
@@ -261,6 +267,26 @@ interface ResultsProps {
 }
 
 function Results({ data, count, loadingMore, moreFailed, filtered, onMore, onClearFilters }: ResultsProps) {
+  if (data.total === 0 && data.nextOffset !== null) {
+    // Nothing yet in the part of the ranked list read so far, but more of it is left.
+    return (
+      <EmptyState
+        title={`Nothing yet for “${data.query}”${filtered ? " with these filters" : ""}`}
+        actions={
+          <Button variant="outline" onClick={onMore} disabled={loadingMore} aria-busy={loadingMore}>
+            {loadingMore ? "Searching further…" : moreFailed ? "Try again" : "Keep searching"}
+          </Button>
+        }
+      >
+        <p>The first matches did not fit{filtered ? " these filters" : ""}; there are more to look through.</p>
+        {moreFailed && (
+          <p className="t-small" role="alert">
+            The next results did not load.
+          </p>
+        )}
+      </EmptyState>
+    );
+  }
   if (data.total === 0) {
     return (
       <EmptyState

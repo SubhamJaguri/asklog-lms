@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Home } from "@/components/Home";
@@ -37,6 +37,29 @@ describe("Home", () => {
     expect(await screen.findByText("New here? Pick a course, or just search.")).toBeTruthy();
   });
 });
+
+function pageOf(ids: string[], query = "postgres") {
+  return {
+    query,
+    total: ids.length,
+    streamCount: 1,
+    totalSeconds: 60 * ids.length,
+    related: [],
+    suggestions: [],
+    hits: ids.map((id) => ({
+      section: {
+        id,
+        video: { id: "v", externalId: "pBhwsd6CHpM", title: "t", kind: "live" as const, publishedAt: "2026-10-23", durationSeconds: 30083 },
+        startSeconds: 60,
+        endSeconds: 120,
+        title: `Section ${id}`,
+        level: null,
+        topics: [],
+      },
+      quote: { at: null, parts: [{ text: query, matched: true }] },
+    })),
+  };
+}
 
 describe("Search", () => {
   it("shows ranked sections for the query", async () => {
@@ -96,6 +119,47 @@ describe("Search", () => {
     expect(await screen.findAllByRole("article")).toHaveLength(3);
     expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ q: "postgres" }), 50);
     expect(screen.queryByRole("button", { name: /more sections/ })).toBeNull();
+  });
+
+  it("keeps searching when the first batch holds no matches but more are left", async () => {
+    at("/search?q=postgres&length=short");
+    const empty = { query: "postgres", total: 0, streamCount: 0, totalSeconds: 0, hits: [], related: [], suggestions: [] };
+    const search = vi
+      .spyOn(api, "search")
+      .mockResolvedValueOnce({ ...empty, nextOffset: 200 })
+      .mockResolvedValueOnce({ ...pageOf(["found"]), nextOffset: null });
+    render(<Search />);
+    expect(await screen.findByText(/Nothing yet for/)).toBeTruthy();
+    expect(screen.queryByText(/No stream covers/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Keep searching" }));
+    expect(await screen.findAllByRole("article")).toHaveLength(1);
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ length: "short" }), 200);
+  });
+
+  it("drops a load-more answer for an earlier search", async () => {
+    at("/search?q=alpha");
+    let finishA: (value: Awaited<ReturnType<typeof api.search>>) => void = () => undefined;
+    vi.spyOn(api, "search").mockImplementation(async (query, offset) => {
+      if (query.q === "alpha" && offset === undefined) return { ...pageOf(["a1"], "alpha"), nextOffset: 50 };
+      if (query.q === "alpha") return new Promise((resolve) => (finishA = resolve));
+      if (offset === undefined) return { ...pageOf(["b1"], "beta"), nextOffset: 50 };
+      return { ...pageOf(["b2"], "beta"), nextOffset: null };
+    });
+    const view = render(<Search />);
+    await screen.findAllByRole("article");
+    await userEvent.click(screen.getByRole("button", { name: "Show more sections" }));
+    // Switch to another search before alpha's next page answers, and load beta's.
+    at("/search?q=beta");
+    view.rerender(<Search />);
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Show more sections" }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+    finishA({ ...pageOf(["a2"], "alpha"), nextOffset: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getAllByRole("article").map((a) => within(a).getByRole("heading").textContent)).toEqual([
+      expect.stringContaining("Section b1"),
+      expect.stringContaining("Section b2"),
+    ]);
   });
 
   it("does not promise close searches it does not have", async () => {
