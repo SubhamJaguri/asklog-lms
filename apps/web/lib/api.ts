@@ -9,7 +9,11 @@ import {
   PAGE_OFFSET_MAX,
   PAGE_SIZE_MAX,
   type CallApi,
+  type CourseInput,
+  type CourseOutput,
+  type CourseProgressOutput,
   type CoursesOutput,
+  type ProgressCourseInput,
   type SearchInput,
   type SearchOutput,
   type StatsOutput,
@@ -26,16 +30,20 @@ import {
   searchResponse,
   toCategories,
   toCourse,
+  toCourseDetail,
   toStream,
   toTopic,
   toVideo,
 } from "./catalog";
+import { authClient } from "./auth";
 import { sampleApi } from "./sampleApi";
 import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
 import type {
   Category,
+  CourseDetail,
   CourseProgress,
   CourseSummary,
+  LessonProgress,
   Overview,
   SearchQuery,
   SearchHit,
@@ -46,6 +54,8 @@ import type {
 } from "./types";
 
 export interface Viewer {
+  /** The account's id: data loaded for one account is never shown to another. */
+  id: string;
   name: string;
 }
 
@@ -65,6 +75,10 @@ export interface Api {
   progress(): Promise<CourseProgress[]>;
   /** Ids of the sections the signed-in learner has watched. */
   watched(): Promise<string[]>;
+  /** A course with its modules and lessons, or null when there is no such published course. */
+  course(slug: string): Promise<CourseDetail | null>;
+  /** The signed-in learner's lessons done in a course, and where to resume; empty when signed out. */
+  courseProgress(slug: string): Promise<LessonProgress>;
 }
 
 /** Enough matches for a screenful, and the most catalog pages one search reads for them. */
@@ -109,9 +123,9 @@ async function maybe<T>(fn: string, input: object): Promise<T | null> {
  * and so does a function the api does not offer yet (UNKNOWN_FUNCTION), so
  * pages fall back to their signed-out view instead of an error.
  */
-async function mine<T>(fn: string, empty: T): Promise<T> {
+async function mine<T>(fn: string, empty: T, input: object = {}): Promise<T> {
   try {
-    return await call<T>(fn, {}, signedInCall);
+    return await call<T>(fn, input, signedInCall);
   } catch (error) {
     if (error instanceof ApiError && (error.code === "UNAUTHENTICATED" || error.code === "UNKNOWN_FUNCTION")) {
       return empty;
@@ -159,10 +173,23 @@ const rpcApi: Api = {
     }
     return searchResponse(query, found, more ? offset : null);
   },
-  viewer: () => mine<Viewer | null>("account/me", null),
+  viewer: async () => {
+    // The session lives with sign-in (/auth on the api), not the functions.
+    const { data, error } = await authClient.getSession();
+    if (data) return { id: data.user.id, name: data.user.name || data.user.email };
+    // No session, or an expired one (401), is signed out; anything else is not known.
+    if (!error || error.status === 401) return null;
+    throw new ApiError("unreachable", "Could not check who is signed in.");
+  },
   // One course's progress is progress/course; the list across courses is not offered yet.
   progress: () => mine<CourseProgress[]>("progress/courses", []),
   watched: () => mine<string[]>("progress/watched", []),
+  course: async (slug) => {
+    const out = await maybe<CourseOutput>("catalog/course", { slug } satisfies CourseInput);
+    return out && toCourseDetail(out);
+  },
+  courseProgress: (slug) =>
+    mine<CourseProgressOutput>("progress/course", { done: [], resume: null }, { slug } satisfies ProgressCourseInput),
 };
 
 export const api: Api = SAMPLE_DATA ? sampleApi : rpcApi;

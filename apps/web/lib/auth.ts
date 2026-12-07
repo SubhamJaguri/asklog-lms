@@ -6,7 +6,7 @@ import { API_URL } from "./site";
 // because the site and the api are the same site and every call includes
 // credentials.
 export const authClient = createAuthClient({
-  baseURL: `${API_URL}/auth`,
+  baseURL: `${API_URL.replace(/\/$/, "")}/auth`,
   fetchOptions: { credentials: "include" },
   plugins: [magicLinkClient()],
 });

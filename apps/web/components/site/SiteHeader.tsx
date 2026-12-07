@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { AccountMenu, AccountPlaceholder } from "@/components/auth/AccountMenu";
 import { Logo } from "@/components/ui/Logo";
 import { SearchField } from "@/components/ui/SearchField";
+import { isWidePage, ownsPhoneChrome } from "@/lib/routes";
 import { SAMPLE_DATA } from "@/lib/site";
 import styles from "./SiteHeader.module.css";
 
@@ -30,9 +31,9 @@ export function SiteHeader({ wide }: SiteHeaderProps) {
   // The sign-in page is a screen of its own, with the logo in its panel.
   if (path === "/sign-in") return null;
   return (
-    // On a phone the search page brings its own bar (back and the field).
-    <header className={`${styles.header} ${path === "/search" ? styles.phoneHidden : ""}`}>
-      <div className={`${wide ? "container-wide" : "container"} ${styles.inner}`}>
+    // On a phone some pages bring their own bar (lib/routes.ts).
+    <header className={`${styles.header} ${ownsPhoneChrome(path) ? styles.phoneHidden : ""}`}>
+      <div className={`${(wide ?? isWidePage(path)) ? "container-wide" : "container"} ${styles.inner}`}>
         <Logo />
         {home ? (
           <Nav path={path} items={NAV} className={styles.navStart} />

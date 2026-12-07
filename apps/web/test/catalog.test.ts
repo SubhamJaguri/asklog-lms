@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ladderStages, toCategories, toTopic } from "@/lib/catalog";
-import type { SectionSummary, TopicOutput } from "@asklog-lms/contracts";
+import { ladderStages, toCategories, toCourseDetail, toTopic } from "@/lib/catalog";
+import type { CourseOutput, SectionSummary, TopicOutput } from "@asklog-lms/contracts";
 import type { Section } from "@/lib/types";
 
 const wireSection = (id: string, videoId: string, publishedAt: string): SectionSummary => ({
@@ -62,5 +62,50 @@ describe("catalog answers for the pages", () => {
     ]);
     expect(topic.description).toBe("");
     expect(topic.category).toBeNull();
+  });
+
+  it("turns catalog/course into lessons, unavailable ones without their source", () => {
+    const video = wireSection("s", "stream-1", "2026-11-02T16:00:00Z").video;
+    const lesson = { position: 1, unavailableReason: null, startSeconds: null, endSeconds: null, sectionId: null, video: null };
+    const out: CourseOutput = {
+      course: {
+        slug: "ship",
+        title: "Ship it",
+        goal: "Deploy an app.",
+        description: "From an empty server to a deployed app.",
+        level: "beginner",
+        coverUrl: null,
+        publishedAt: "2026-11-25T10:00:00Z",
+        lessonCount: 3,
+        totalSeconds: 1020,
+        streamCount: 1,
+      },
+      modules: [
+        {
+          id: "m1",
+          position: 1,
+          title: "The cluster",
+          lessons: [
+            { ...lesson, id: "l1", kind: "section", title: "Install", available: true, startSeconds: 900, endSeconds: 1920, sectionId: "s1", video },
+            { ...lesson, id: "l2", kind: "video", title: null, available: false, unavailableReason: "removed" },
+            { ...lesson, id: "l3", kind: "section", title: "Sync", available: false, unavailableReason: "hidden" },
+          ],
+        },
+      ],
+    };
+    const course = toCourseDetail(out);
+    expect(course.summary).toBe("Deploy an app.");
+    expect(course.goal).toBe("From an empty server to a deployed app.");
+    expect(course.coverVideoId).toBe("stream-1");
+    expect(course.modules[0]!.lessons).toEqual([
+      {
+        kind: "section",
+        id: "l1",
+        title: "Install",
+        section: expect.objectContaining({ id: "s1", startSeconds: 900, endSeconds: 1920, video: expect.objectContaining({ externalId: "stream-1" }) }),
+      },
+      { kind: "unavailable", id: "l2", title: "Untitled lesson", reason: "the video was removed from YouTube" },
+      { kind: "unavailable", id: "l3", title: "Sync", reason: "hidden by the streamer" },
+    ]);
   });
 });
