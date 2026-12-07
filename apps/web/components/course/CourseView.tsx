@@ -10,6 +10,7 @@ import type { Viewer } from "@/lib/api";
 import {
   courseStats,
   lessonLength,
+  lessonRange,
   lessonsOf,
   lessonState,
   lessonVideo,
