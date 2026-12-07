@@ -1,21 +1,9 @@
 /*
- * The "Timecode" look (docs/design.md) in plain values, so an error page needs
- * nothing else to load: paper and ink, a 14 px card, 44 px controls.
+ * The site's theme tokens (lib/themeCss.ts), so a 404 or 500 follows the same
+ * theme as every other page, including one chosen in this browser.
  */
 .page {
   box-sizing: border-box;
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --surface-2: #eeece5;
-  --line: #e2dfd7;
-  --line-strong: #c8c4b9;
-  --text: #16181b;
-  --text-2: #54585e;
-  --text-3: #65686d;
-  --ink: #16181b;
-  --on-ink: #f6f5f1;
-  --teal: #0e7c7b;
-
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -26,26 +14,6 @@
   font-family: var(--font-body, system-ui), system-ui, sans-serif;
   font-size: 16px;
   line-height: 24px;
-}
-
-:global(body):has(.page) {
-  margin: 0;
-}
-
-@media (prefers-color-scheme: dark) {
-  .page {
-    --bg: #0f1113;
-    --surface: #171a1d;
-    --surface-2: #1f2327;
-    --line: #2a2f34;
-    --line-strong: #3a4046;
-    --text: #ecede9;
-    --text-2: #a5aaae;
-    --text-3: #959ca1;
-    --ink: #ecede9;
-    --on-ink: #0f1113;
-    --teal: #3db5ae;
-  }
 }
 
 .card {
