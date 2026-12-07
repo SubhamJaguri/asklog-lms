@@ -1,4 +1,4 @@
-import { XMLParser } from "fast-xml-parser";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 
 /** A video as the channel's public RSS feed lists it. */
 export interface FeedVideo {
@@ -99,8 +99,15 @@ export interface Feed {
   videos: FeedVideo[];
 }
 
-/** A YouTube channel feed's channel, title and entries. Throws for any other document. */
+/**
+ * A YouTube channel feed's channel, title and entries. Throws for any other
+ * document, and for a feed cut short: a missing entry must never read as a
+ * video gone from the channel.
+ */
 export function parseFeed(xml: string): Feed {
+  // The parser forgives unclosed tags; the validator does not.
+  const valid = XMLValidator.validate(xml);
+  if (valid !== true) throw new Error(`The YouTube feed is not complete XML: ${valid.err.msg} (line ${valid.err.line})`);
   let document: { feed?: { "yt:channelId"?: unknown; title?: unknown; entry?: Partial<FeedEntry>[] } };
   try {
     document = parser.parse(xml) as typeof document;

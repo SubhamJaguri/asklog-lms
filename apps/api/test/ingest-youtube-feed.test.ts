@@ -67,9 +67,18 @@ describe("parseFeed", () => {
     });
   });
 
+  it("refuses a feed cut short, rather than read it as a channel with fewer videos", () => {
+    // Ends after the channel and title: parsed loosely, it lists no videos.
+    const cut = FEED.slice(0, FEED.indexOf("<entry>"));
+    expect(() => parseFeed(cut)).toThrow("not complete XML: Unclosed tag 'feed'");
+    // Ends inside the second entry.
+    expect(() => parseFeed(FEED.slice(0, FEED.indexOf("<title>Short")))).toThrow("not complete XML");
+    expect(() => parseFeed(FEED.replace("</feed>", ""))).toThrow("not complete XML");
+  });
+
   it("refuses anything that is not a complete channel feed", () => {
-    expect(() => parseFeed("<!doctype html><html><body>Before you continue to YouTube</body></html>")).toThrow("not a channel feed");
-    expect(() => parseFeed("")).toThrow("not a channel feed");
+    expect(() => parseFeed("<!doctype html><html><body>Before you continue to YouTube</body></html>")).toThrow("not complete XML");
+    expect(() => parseFeed("")).toThrow("not complete XML");
     expect(() => parseFeed("<feed><title>No channel</title></feed>")).toThrow("not a channel feed");
     expect(() => parseFeed("<feed><yt:channelId>UCa</yt:channelId><title>A</title><entry><title>No id</title></entry></feed>")).toThrow(
       "entry 1 is incomplete: yt:videoId, yt:channelId, published",

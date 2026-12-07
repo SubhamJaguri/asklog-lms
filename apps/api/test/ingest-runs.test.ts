@@ -15,7 +15,7 @@ import {
   type VideoSnapshot,
 } from "../src/ingest/ingest.js";
 import type { YouTubeClient, YouTubeVideo } from "../src/ingest/youtube/client.js";
-import { FEED_SIZE, type EmbedStatus, type FeedVideo, type YouTubeFeed } from "../src/ingest/youtube/feed.js";
+import { FEED_SIZE, YouTubeFeed, type EmbedStatus, type FeedVideo } from "../src/ingest/youtube/feed.js";
 
 const CHANNEL = "UCchannel";
 const NOW = new Date("2026-12-07T03:00:00Z");
@@ -386,6 +386,30 @@ describe("runs", () => {
     expect(events).toEqual(["start v0", "start v1", "start v2", "start v3", "cancelled v1", "cancelled v2", "cancelled v3", "finished"]);
     expect(store.runs[0]?.finished?.error).toBe("oEmbed for v0: 500");
     expect(store.videos.size).toBe(0);
+  });
+
+  it("fails a reconcile on a feed cut short, and changes nothing", async () => {
+    const store = new MemoryStore();
+    const stored: VideoSnapshot = {
+      externalId: "a",
+      title: "A",
+      description: "",
+      publishedAt: NOW,
+      durationSeconds: null,
+      thumbnailUrl: null,
+      kind: null,
+      availability: { available: true, confirmed: false },
+    };
+    await store.saveVideo(CHANNEL, stored, NOW);
+    // A 200 that stops after the channel and title, before any entry.
+    const cut = `<?xml version="1.0"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"><yt:channelId>${CHANNEL}</yt:channelId><title>Asklog</title>`;
+    const feed = new YouTubeFeed({ fetch: (async () => new Response(cut, { status: 200 })) as typeof fetch });
+
+    await expect(runIngest(context(store, null, feed), nightly)).rejects.toThrow("not complete XML");
+
+    expect(store.runs[0]?.finished?.error).toMatch(/not complete XML/);
+    expect(store.channels.size).toBe(0);
+    expect(store.videos.get("a")).toEqual({ ...stored, lastSeenAt: NOW });
   });
 
   it("checks at most four embeds at a time", async () => {
