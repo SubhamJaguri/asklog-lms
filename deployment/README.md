@@ -24,17 +24,25 @@ deployment/
 1. Before a pull request is opened, `pnpm check` (typecheck, lint, test,
    build) runs locally; the pull request says so. GitHub Actions is used for
    deployment only, so pull requests and forks run no workflows.
-2. Merging to `main` runs `.github/workflows/deploy.yml` if the merge touches
+2. **Review is the gate.** A merge to `main` deploys with nobody approving
+   the deploy, so everything rides on what may reach `main`. Its ruleset
+   (`main protection`) allows changes only through a pull request, squash
+   merged, with linear history and every review thread resolved; it requires
+   zero approving reviews. Every pull request also gets a Codex review, and
+   is merged only once that review reports nothing remains on its current
+   head, with no open threads. Pull requests from forks follow the same path,
+   and their workflows never see a secret.
+3. Merging to `main` runs `.github/workflows/deploy.yml` if the merge touches
    the apps, their dependencies or `deployment/` (other than its Markdown). It
    builds both images on GitHub's arm64 runners and pushes them to
    `ghcr.io/asklog/asklog-lms-{api,web}:sha-<commit>`.
-3. Its promote job runs right after, with no manual approval (`main` only
-   takes reviewed pull requests, and forks never reach the `production`
-   environment or its key). It runs `promote.sh`, which commits to the
+4. Its promote job runs right after, with no manual approval (step 2 is
+   the review, and forks never reach the `production` environment or its
+   key). It runs `promote.sh`, which commits to the
    `deploy` branch:
    `base/` (a copy of `deployment/kubernetes/` from that main commit) and a
    `kustomization.yaml` pinning each image to its digest.
-4. Argo CD on the server watches `deploy` and applies it. The repo is public,
+5. Argo CD on the server watches `deploy` and applies it. The repo is public,
    so it reads over HTTPS without credentials; nothing connects in to the
    server and the server holds no GitHub token.
 
@@ -76,8 +84,13 @@ in the `production` environment, then delete the old deploy key.
    <id>`). Check the queue is empty before going on:
 
    ```sh
-   gh run list -w deploy.yml --json databaseId,status \
-     -q '.[] | select(.status != "completed")'      # prints nothing
+   # Every unfinished Deploy run, filtered by GitHub and paged through to
+   # the end (not just the newest page): prints nothing when the queue is empty.
+   for state in requested queued pending waiting in_progress; do
+     gh api --paginate \
+       "repos/asklog/asklog-lms/actions/workflows/deploy.yml/runs?status=$state&per_page=100" \
+       --jq '.workflow_runs[] | "\(.id) \(.status) \(.head_sha)"'
+   done
    ```
 2. **Revert on `main`.** Open and merge a pull request that reverts the bad
    change.
