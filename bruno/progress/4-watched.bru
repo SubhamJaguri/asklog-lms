@@ -1,0 +1,31 @@
+meta {
+  name: watched
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/progress/watched
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{sessionCookie}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  // Signed out, every progress function asks for sign-in; signed in, it answers.
+  test("lists watched sections", function () {
+    expect(res.status).to.equal(200);
+    if (res.body.status === "error") {
+      expect(res.body.errorCode).to.equal("UNAUTHENTICATED");
+      return;
+    }
+    expect(res.body.output).to.be.an("array");
+  });
+}

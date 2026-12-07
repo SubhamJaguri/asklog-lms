@@ -57,6 +57,8 @@ The `bruno/` collection holds requests for each function. With the api running (
 cd bruno && pnpm dlx @usebruno/cli run --env local
 ```
 
+Signed out, functions that need an account answer `UNAUTHENTICATED`. To run them as a learner, pass a session cookie (and a lesson id) as secret variables, never written into the collection, for example from 1Password: `op run -- sh -c 'pnpm dlx @usebruno/cli run --env local --env-var "sessionCookie=$SESSION_COOKIE" --env-var "lessonId=$LESSON_ID"'`.
+
 ## Commit convention
 
 Every commit and every pull request title follows [Conventional Commits](https://www.conventionalcommits.org/). Pull requests are squash merged, so the title becomes the commit on `main`.
