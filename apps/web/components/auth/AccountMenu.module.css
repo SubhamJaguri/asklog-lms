@@ -71,3 +71,10 @@
   cursor: progress;
   color: var(--text-2);
 }
+
+.failure {
+  padding: 0 12px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--danger);
+}

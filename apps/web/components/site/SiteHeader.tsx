@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { AccountMenu } from "@/components/auth/AccountMenu";
+import { AccountMenu, AccountPlaceholder } from "@/components/auth/AccountMenu";
 import { Logo } from "@/components/ui/Logo";
 import { SearchField } from "@/components/ui/SearchField";
 import { SAMPLE_DATA } from "@/lib/site";
@@ -47,7 +47,9 @@ export function SiteHeader({ wide }: SiteHeaderProps) {
         {/* The sample-data build runs without the api, so there is no one to sign in to. */}
         {!SAMPLE_DATA && (
           <div className={styles.account}>
-            <AccountMenu />
+            <Suspense fallback={<AccountPlaceholder />}>
+              <AccountMenu />
+            </Suspense>
           </div>
         )}
       </div>

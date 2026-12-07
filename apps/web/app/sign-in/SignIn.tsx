@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
 import { SegmentRibbon, type RibbonSegment } from "@/components/ui/Ribbon";
 import { VideoThumb } from "@/components/ui/VideoThumb";
-import { authClient, safeNext, useUser, type SignInIntent } from "@/lib/auth";
+import { authClient, safeNext, useSession, type SignInIntent } from "@/lib/auth";
 import styles from "./SignIn.module.css";
 
 type Provider = "github" | "google";
@@ -42,6 +42,9 @@ export function describeError(code: string): string {
   }
 }
 
+/** A request that never got an answer: the connection dropped or the api is unreachable. */
+const NO_ANSWER = { status: 0 };
+
 /** What went wrong with a request to the api, in words. */
 function describeFailure(error: { status: number; message?: string }): string {
   if (error.status === 429) return "Too many sign-in attempts. Wait a few minutes and try again.";
@@ -54,7 +57,7 @@ function describeFailure(error: { status: number; message?: string }): string {
 export function SignIn() {
   const params = useSearchParams();
   const router = useRouter();
-  const user = useUser();
+  const signedIn = useSession().status === "signed-in";
   const next = safeNext(params.get("next"));
   const intent = params.get("intent");
   const copy = COPY[intent === "start-course" || intent === "mark-done" ? intent : "default"];
@@ -67,10 +70,20 @@ export function SignIn() {
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
 
+  // The button that had focus goes away when the form and the confirmation
+  // swap, so focus follows: to the confirmation's heading, or back to the field.
+  const sentHeading = useRef<HTMLHeadingElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const swapped = useRef(false);
+  useEffect(() => {
+    if (!swapped.current) return;
+    (sentTo ? sentHeading : emailInput).current?.focus();
+  }, [sentTo]);
+
   // Signed in already, or just now in another tab: carry on.
   useEffect(() => {
-    if (user) router.replace(next);
-  }, [user, router, next]);
+    if (signedIn) router.replace(next);
+  }, [signedIn, router, next]);
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const returnTo = origin + next;
@@ -81,7 +94,9 @@ export function SignIn() {
     setFailure(null);
     setPending(provider);
     // On success the browser leaves for GitHub or Google; only a failure returns.
-    const { error } = await authClient.signIn.social({ provider, callbackURL: returnTo, errorCallbackURL: errorTo });
+    const { error } = await authClient.signIn
+      .social({ provider, callbackURL: returnTo, errorCallbackURL: errorTo })
+      .catch(() => ({ error: NO_ANSWER }));
     if (error) {
       setFailure(describeFailure(error));
       setPending(null);
@@ -93,16 +108,15 @@ export function SignIn() {
     const address = email.trim();
     setFailure(null);
     setPending("email");
-    const { error } = await authClient.signIn.magicLink({
-      email: address,
-      callbackURL: returnTo,
-      errorCallbackURL: errorTo,
-    });
+    const { error } = await authClient.signIn
+      .magicLink({ email: address, callbackURL: returnTo, errorCallbackURL: errorTo })
+      .catch(() => ({ error: NO_ANSWER }));
     setPending(null);
     if (error) {
       setFailure(describeFailure(error));
       return;
     }
+    swapped.current = true;
     setSentTo(address);
   }
 
@@ -132,7 +146,9 @@ export function SignIn() {
               <span className={styles.sentIcon} aria-hidden="true">
                 <Icon name="mail" size={22} />
               </span>
-              <h2 className={`t-h2 ${styles.title}`}>Check your email</h2>
+              <h2 ref={sentHeading} tabIndex={-1} className={`t-h2 ${styles.title}`}>
+                Check your email
+              </h2>
               <p className={styles.intro}>
                 We sent a sign-in link to <strong className={styles.address}>{sentTo}</strong>. It works once and
                 expires in 15 minutes. You can close this tab; the link opens asklog learn where you left off.
@@ -151,6 +167,7 @@ export function SignIn() {
                   variant="ghost"
                   block
                   onClick={() => {
+                    swapped.current = true;
                     setSentTo(null);
                     setFailure(null);
                   }}
@@ -204,6 +221,7 @@ export function SignIn() {
                   Email
                 </label>
                 <input
+                  ref={emailInput}
                   id="sign-in-email"
                   className={styles.input}
                   type="email"

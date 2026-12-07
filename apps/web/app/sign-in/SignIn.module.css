@@ -110,6 +110,11 @@
   line-height: 38px;
 }
 
+/* "Check your email" takes focus so the next Tab starts from it; it is not a control. */
+.title:focus {
+  outline: none;
+}
+
 .intro {
   margin: 12px 0 32px;
   color: var(--text-2);
@@ -176,7 +181,8 @@
 .input {
   height: 48px;
   padding: 0 14px;
-  border: 1px solid var(--line-strong);
+  /* --text-3: at least 3:1 against the panel and the field in both themes (WCAG 1.4.11). */
+  border: 1px solid var(--text-3);
   border-radius: var(--r-md);
   background: var(--surface);
   font-size: 16px;
