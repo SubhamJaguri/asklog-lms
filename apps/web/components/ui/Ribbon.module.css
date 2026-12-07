@@ -185,6 +185,11 @@
   border-radius: 3px;
 }
 
+/* A long course wraps onto more rows rather than leave its card. */
+.cells-md {
+  flex-wrap: wrap;
+}
+
 .cells-md .cell {
   flex: 0 0 auto;
   width: 16px;

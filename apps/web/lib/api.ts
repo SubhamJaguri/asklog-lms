@@ -35,6 +35,7 @@ import {
   toTopic,
   toVideo,
 } from "./catalog";
+import { authClient } from "./auth";
 import { sampleApi } from "./sampleApi";
 import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
 import type {
@@ -170,7 +171,14 @@ const rpcApi: Api = {
     }
     return searchResponse(query, found, more ? offset : null);
   },
-  viewer: () => mine<Viewer | null>("account/me", null),
+  viewer: async () => {
+    // The session lives with sign-in (/auth on the api), not the functions.
+    const { data, error } = await authClient.getSession();
+    if (data) return { name: data.user.name || data.user.email };
+    // No session, or an expired one (401), is signed out; anything else is not known.
+    if (!error || error.status === 401) return null;
+    throw new ApiError("unreachable", "Could not check who is signed in.");
+  },
   // One course's progress is progress/course; the list across courses is not offered yet.
   progress: () => mine<CourseProgress[]>("progress/courses", []),
   watched: () => mine<string[]>("progress/watched", []),

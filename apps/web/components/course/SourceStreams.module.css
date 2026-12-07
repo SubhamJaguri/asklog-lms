@@ -7,6 +7,7 @@
 }
 
 .item {
+  position: relative;
   display: flex;
   gap: 12px;
 }
@@ -31,6 +32,13 @@
 
 .title:hover {
   text-decoration: underline;
+}
+
+/* The whole row is the link's target: a one-line title alone is under 44 px. */
+.title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .ribbon {

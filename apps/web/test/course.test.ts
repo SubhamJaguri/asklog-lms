@@ -62,7 +62,15 @@ describe("courseStats", () => {
       remaining: 5675,
       streams: 5,
       courseVideos: 1,
+      partialLength: false,
     });
+  });
+
+  it("says when some lengths are not known, so the totals are only what is known", () => {
+    const first = course.modules[0]!.lessons[0]! as Extract<Lesson, { kind: "video" }>;
+    const unmeasured = { ...first, video: { ...first.video, durationSeconds: null } };
+    const partial = { ...course, modules: [{ ...course.modules[0]!, lessons: [unmeasured] }] };
+    expect(courseStats(partial, { done: [], resume: null })).toMatchObject({ length: 0, partialLength: true });
   });
 });
 

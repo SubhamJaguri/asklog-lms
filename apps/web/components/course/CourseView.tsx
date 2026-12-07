@@ -10,14 +10,18 @@ import type { Viewer } from "@/lib/api";
 import {
   courseStats,
   lessonLength,
+  lessonRange,
   lessonsOf,
   lessonState,
   lessonVideo,
   moduleStatus,
+  playable,
   sourceStreams,
   upNext,
 } from "@/lib/course";
-import { lessonHref } from "@/lib/links";
+import { signInHref } from "@/lib/auth";
+import { courseHref, lessonPlayHref } from "@/lib/links";
+import { SAMPLE_DATA } from "@/lib/site";
 import { sectionRange } from "@/lib/sections";
 import type { CourseDetail, LessonProgress, PlayableLesson } from "@/lib/types";
 import { SourceStreams } from "./SourceStreams";
@@ -41,12 +45,22 @@ export function CourseView({ course, progress, viewer }: Props) {
   const from = course.level;
   const to = course.levelTo;
 
-  const action = !viewer ? (
-    <Button variant="ink" size="lg" block href={`/sign-in?next=${encodeURIComponent(lessonHref(course.slug, next?.id ?? ""))}`}>
-      Sign in to start
-    </Button>
-  ) : next ? (
-    <Button variant={started ? "amber" : "ink"} size="lg" block icon={started ? "play" : undefined} href={lessonHref(course.slug, next.id)}>
+  /** Where a lesson plays: the saved place when it is the one to resume, else its start. */
+  const playHref = (lesson: PlayableLesson) => {
+    const saved = progress.resume?.lessonId === lesson.id ? progress.resume.positionSeconds : undefined;
+    const video = lesson.kind === "section" ? lesson.section.video : lesson.video;
+    return lessonPlayHref(course.slug, lesson.id, video.externalId, saved ?? lessonRange(lesson).start);
+  };
+
+  const action =
+    stats.available === 0 ? (
+      <p className={styles.finished}>No lesson in this course can play right now.</p>
+    ) : !viewer ? (
+      <Button variant="ink" size="lg" block href={signInHref(courseHref(course.slug), "start-course")}>
+        Sign in to start
+      </Button>
+    ) : next && playable(next) ? (
+      <Button variant={started ? "amber" : "ink"} size="lg" block icon={started ? "play" : undefined} href={playHref(next)}>
       {started ? (
         <>
           <span className={styles.wideOnly}>Resume: lesson {nextNumber}</span>
@@ -85,7 +99,12 @@ export function CourseView({ course, progress, viewer }: Props) {
             <p className={`${styles.goal} ${styles.narrowOnly}`}>{course.summary}</p>
             <p className={`t-mono ${styles.stats}`}>
               <span>{plural(stats.lessons, "lesson")}</span>
-              <span>{formatLength(stats.length)}</span>
+              {(stats.length > 0 || !stats.partialLength) && (
+                <span title={stats.partialLength ? "Some lessons' lengths are not known yet" : undefined}>
+                  {formatLength(stats.length)}
+                  {stats.partialLength && "+"}
+                </span>
+              )}
               <span>
                 {plural(stats.streams, "stream")}
                 {stats.courseVideos > 0 && (
@@ -124,7 +143,12 @@ export function CourseView({ course, progress, viewer }: Props) {
           <LessonCells cells={states} label={`${stats.done} of ${stats.available} lessons done`} />
           <p className={`t-mono ${styles.count} ${styles.wideOnly}`}>
             {stats.done} of {stats.available} done
-            {stats.remaining > 0 && <> · about {formatLength(stats.remaining)} left</>}
+            {stats.remaining > 0 && (
+              <>
+                {" "}
+                · {stats.partialLength ? "at least" : "about"} {formatLength(stats.remaining)} left
+              </>
+            )}
           </p>
           {unavailable > 0 && (
             <p className={styles.note}>
@@ -133,7 +157,11 @@ export function CourseView({ course, progress, viewer }: Props) {
             </p>
           )}
           <div className={styles.actionSlot}>{action}</div>
-          {viewer && <p className={`${styles.note} ${styles.wideOnly}`}>Saved to your account, on every device.</p>}
+          {SAMPLE_DATA ? (
+            <p className={`${styles.note} ${styles.wideOnly}`}>Sample data: this progress belongs to a made-up learner.</p>
+          ) : (
+            viewer && <p className={`${styles.note} ${styles.wideOnly}`}>Saved to your account, on every device.</p>
+          )}
         </section>
 
         <div className={styles.modules}>
@@ -163,7 +191,7 @@ export function CourseView({ course, progress, viewer }: Props) {
                         <LessonRow
                           state={state}
                           title={lesson.title}
-                          href={lessonHref(course.slug, lesson.id)}
+                          href={playable(lesson) ? playHref(lesson) : undefined}
                           number={lessons.find((entry) => entry.lesson.id === lesson.id)?.number}
                           youtubeId={lessonVideo(lesson)?.externalId}
                           courseVideo={lesson.kind === "video"}

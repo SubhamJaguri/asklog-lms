@@ -33,6 +33,15 @@ export function playHref(section: { startSeconds: number; video: { externalId: s
   return youtubeUrl(section.video.externalId, at ?? section.startSeconds);
 }
 
+/**
+ * Where a course lesson plays, from `seconds` into its video. The player
+ * (lessonHref) ships with the player's pull request; until then, the moment
+ * on YouTube.
+ */
+export function lessonPlayHref(_slug: string, _lessonId: string, youtubeId: string, seconds: number): string {
+  return youtubeUrl(youtubeId, seconds);
+}
+
 /** A lesson in a course's player. */
 export const lessonHref = (slug: string, lessonId: string) =>
   `/learn?course=${encodeURIComponent(slug)}&lesson=${encodeURIComponent(lessonId)}`;

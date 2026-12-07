@@ -335,6 +335,11 @@
     background: var(--bg);
   }
 
+  /* Whatever gets focus scrolls clear of the fixed action. */
+  :global(html):has(.actionSlot) {
+    scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
   .modules {
     gap: 20px;
   }

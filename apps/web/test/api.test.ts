@@ -139,7 +139,22 @@ describe("api client", () => {
   it("reads a signed-out learner as empty, with credentials sent", async () => {
     const { api, fetch } = await withApi(() => ({ status: "error", errorMessage: "Sign in", errorCode: "UNAUTHENTICATED" }));
     expect(await api.progress()).toEqual([]);
-    expect(await api.viewer()).toBeNull();
     expect(fetch.mock.calls[0]![1].credentials).toBe("include");
+  });
+
+  it("asks sign-in's session who the viewer is", async () => {
+    const user = { id: "u1", email: "learner@example.com", name: "", emailVerified: true, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" };
+    const session = { id: "s1", userId: "u1", token: "t", expiresAt: "2027-01-01T00:00:00Z", createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" };
+    const signedIn = await withApi((url) => (String(url).includes("/auth/get-session") ? { user, session } : null));
+    expect(await signedIn.api.viewer()).toEqual({ name: "learner@example.com" });
+    expect(String(signedIn.fetch.mock.calls[0]![0])).toContain("https://learn-api.example/auth/get-session");
+
+    vi.resetModules();
+    const signedOut = await withApi(() => null);
+    expect(await signedOut.api.viewer()).toBeNull();
+
+    vi.resetModules();
+    const down = await withApi(() => ({ message: "Down" }), 503);
+    await expect(down.api.viewer()).rejects.toMatchObject({ code: "unreachable" });
   });
 });

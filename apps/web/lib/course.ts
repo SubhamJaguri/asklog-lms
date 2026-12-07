@@ -78,6 +78,8 @@ export interface CourseStats {
   length: number;
   /** Seconds of playable lessons not done yet, whose length is known. */
   remaining: number;
+  /** Whether some playable lesson's length is not known, so `length` and `remaining` are only what is known. */
+  partialLength: boolean;
   streams: number;
   courseVideos: number;
 }
@@ -93,6 +95,7 @@ export function courseStats(course: CourseDetail, progress: LessonProgress): Cou
     done: open.filter((lesson) => done.has(lesson.id)).length,
     length: sum(open),
     remaining: sum(open.filter((lesson) => !done.has(lesson.id))),
+    partialLength: open.some((lesson) => lessonLength(lesson) === null),
     streams: new Set(open.flatMap((l) => (l.kind === "section" ? [l.section.video.id] : []))).size,
     courseVideos: open.filter((lesson) => lesson.kind === "video").length,
   };
