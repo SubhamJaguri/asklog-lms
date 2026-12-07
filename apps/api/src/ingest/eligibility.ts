@@ -1,17 +1,5 @@
+import type { UnavailableReason } from "@asklog-lms/contracts";
 import type { YouTubeVideo } from "./youtube/client.js";
-
-/**
- * Why a video cannot be shown or played:
- *
- * - `removed`: the API no longer returns it. An API key cannot tell a private
- *   video from a deleted one, so both land here.
- * - `unlisted`: it is reachable by link but not public.
- * - `not_embeddable`: the owner turned embedding off, so our player cannot play it.
- * - `not_ready`: a scheduled or still-running stream, an upload still
- *   processing, or anything without a known length to play.
- * - `other_channel`: it is not from the channel being indexed.
- */
-export type UnavailableReason = "removed" | "unlisted" | "not_embeddable" | "not_ready" | "other_channel";
 
 /**
  * What YouTube's public data says about a video. `available` is preliminary:

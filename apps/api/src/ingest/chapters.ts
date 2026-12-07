@@ -3,6 +3,14 @@ import type { Chapter } from "@asklog-lms/contracts";
 // The shape `videos.chapters` stores, shared with the api's readers and the web.
 export type { Chapter };
 
+/**
+ * A chapter as parsed. Its end is null only for the last chapter of a video
+ * whose length is unknown (the RSS feed gives none): it plays to the end.
+ */
+export interface ParsedChapter extends Omit<Chapter, "endSeconds"> {
+  endSeconds: number | null;
+}
+
 // A timestamp: "0:00", "05:30" or "1:02:03" (hours and minutes two digits at
 // most, seconds exactly two).
 const TIMESTAMP = /^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/;
@@ -34,13 +42,17 @@ export function parseTimestamp(text: string): number | null {
  * The chapters in a video description, by the rules YouTube applies itself,
  * so the result matches the chapters viewers see on YouTube. Returns an empty
  * list when the description has no valid chapter list, or the video's length
- * is not a known positive number (chapters always end inside a known length).
+ * is given but not a positive number.
  *
  * Only the first run of timestamped lines that starts at 0:00 is read, so a
  * later list (say, "links mentioned at 12:30") does not join it.
+ *
+ * `durationSeconds` is null when the length is unknown (the RSS feed has
+ * none): the last chapter then has no end (see `ParsedChapter`), and its
+ * 10-second minimum cannot be checked.
  */
-export function parseChapters(description: string, durationSeconds: number): Chapter[] {
-  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return [];
+export function parseChapters(description: string, durationSeconds: number | null): ParsedChapter[] {
+  if (durationSeconds !== null && (!Number.isFinite(durationSeconds) || durationSeconds <= 0)) return [];
   const starts: { title: string; startSeconds: number }[] = [];
   let started = false;
 
@@ -69,6 +81,6 @@ export function parseChapters(description: string, durationSeconds: number): Cha
     ...start,
     endSeconds: starts[i + 1]?.startSeconds ?? durationSeconds,
   }));
-  if (chapters.some((c) => c.endSeconds - c.startSeconds < MIN_CHAPTER_SECONDS)) return [];
+  if (chapters.some((c) => c.endSeconds !== null && c.endSeconds - c.startSeconds < MIN_CHAPTER_SECONDS)) return [];
   return chapters;
 }

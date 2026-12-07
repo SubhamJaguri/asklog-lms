@@ -59,12 +59,22 @@ describe("parseChapters", () => {
     ]);
   });
 
+  it("leaves the last chapter open when the video's length is unknown", () => {
+    expect(parseChapters("0:00 A\n1:00 B\n2:00 C", null)).toEqual([
+      { title: "A", startSeconds: 0, endSeconds: 60 },
+      { title: "B", startSeconds: 60, endSeconds: 120 },
+      { title: "C", startSeconds: 120, endSeconds: null },
+    ]);
+    // The other chapters still need 10 seconds each.
+    expect(parseChapters("0:00 A\n0:05 B\n2:00 C", null)).toEqual([]);
+  });
+
   it("ignores timestamps before the list that starts at 0:00", () => {
     const description = "Live at 7:30 every day\n0:00 A\n1:00 B\n2:00 C";
     expect(parseChapters(description, 300).map((c) => c.title)).toEqual(["A", "B", "C"]);
   });
 
-  it("returns nothing without a known length", () => {
+  it("returns nothing for a length that is given but not a positive number", () => {
     const description = "0:00 Intro\n1:00 Setup\n2:00 Deploy";
     for (const length of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
       expect(parseChapters(description, length)).toEqual([]);

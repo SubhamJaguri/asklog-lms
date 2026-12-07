@@ -24,6 +24,7 @@
     "@asklog-lms/contracts": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "express": "^5.2.1",
+    "fast-xml-parser": "^5.12.1",
     "postgres": "^3.4.10",
     "zod": "^4.6.7"
   },
