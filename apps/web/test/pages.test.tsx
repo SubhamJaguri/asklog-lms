@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Courses } from "@/components/Courses";
 import { Home } from "@/components/Home";
 import { Search } from "@/components/Search";
 import { Topic } from "@/components/Topic";
@@ -36,6 +37,35 @@ describe("Home", () => {
     vi.spyOn(api, "progress").mockResolvedValue([]);
     render(<Home />);
     expect(await screen.findByText("New here? Pick a course, or just search.")).toBeTruthy();
+  });
+
+  it("points at search and topics, with no empty Courses block, before any course exists", async () => {
+    vi.spyOn(api, "courses").mockResolvedValue([]);
+    vi.spyOn(api, "progress").mockResolvedValue([]);
+    render(<Home />);
+    expect(await screen.findByText("New here? Search, or browse by topic.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Browse all topics" }).getAttribute("href")).toBe("/topics");
+    expect(screen.queryByRole("heading", { name: "Courses" })).toBeNull();
+  });
+
+  it("shows the newest stream that has sections as just indexed", async () => {
+    const streams = await api.streams({ limit: 6 });
+    const [waiting, ...rest] = streams;
+    vi.spyOn(api, "streams").mockResolvedValue([{ ...waiting!, sectionCount: 0 }, ...rest]);
+    const stream = vi.spyOn(api, "stream");
+    render(<Home />);
+    await screen.findByRole("heading", { name: "Just indexed" });
+    expect(stream).toHaveBeenCalledWith(rest.find((s) => s.sectionCount > 0)!.id);
+  });
+});
+
+describe("Courses", () => {
+  it("says there are no courses yet, and offers search and topics", async () => {
+    vi.spyOn(api, "courses").mockResolvedValue([]);
+    render(<Courses />);
+    expect(await screen.findByRole("heading", { name: "No courses yet" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Search a topic" }).getAttribute("href")).toBe("/search");
+    expect(screen.getByRole("link", { name: "Browse topics" }).getAttribute("href")).toBe("/topics");
   });
 });
 
@@ -205,6 +235,17 @@ describe("Topic", () => {
     expect(screen.getAllByText("Watched")).toHaveLength(2);
     expect(screen.getByText("Up next")).toBeTruthy();
     expect(screen.getByRole("heading", { name: /^All \d+ sections$/ })).toBeTruthy();
+  });
+
+  it("says how many of a big topic's sections it shows, and when no order is picked yet", async () => {
+    at("/topic?slug=postgres");
+    const real = await api.topic("postgres");
+    vi.spyOn(api, "topic").mockResolvedValue({ ...real!, ladder: [], sectionCount: real!.sections.length + 290 });
+    render(<Topic />);
+    expect(await screen.findByText("Subham has not picked an order for this topic yet. Its sections are below.")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: `${real!.sections.length} of ${real!.sections.length + 290} sections` }),
+    ).toBeTruthy();
   });
 
   it("says when there is no such topic", async () => {

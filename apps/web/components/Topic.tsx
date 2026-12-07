@@ -166,8 +166,9 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
               Learn it in order
             </h2>
             <p className={`${styles.ladderNote} c-2`}>
-              {NUMBERS[topic.ladder.length] ?? topic.ladder.length} sections, {formatLength(ladderSeconds)}. Picked by
-              Subham from the {topic.sectionCount}.
+              {topic.ladder.length === 0
+                ? "Subham has not picked an order for this topic yet. Its sections are below."
+                : `${NUMBERS[topic.ladder.length] ?? topic.ladder.length} sections, ${formatLength(ladderSeconds)}. Picked by Subham from the ${topic.sectionCount}.`}
             </p>
             <ol className={styles.ladder}>
               {topic.ladder.map((step, i) => {
@@ -231,7 +232,7 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
           </aside>
         </div>
 
-        <AllSections sections={topic.sections} />
+        <AllSections sections={topic.sections} total={topic.sectionCount} />
       </div>
     </main>
   );
@@ -295,14 +296,15 @@ function sortSections(sections: Section[], order: Order): Section[] {
   });
 }
 
-function AllSections({ sections }: { sections: Section[] }) {
+/** The topic's sections the page loaded: all of them, or the api's first page of a big topic. */
+function AllSections({ sections, total }: { sections: Section[]; total: number }) {
   const [order, setOrder] = useState<Order>("newest");
   const sorted = sortSections(sections, order);
   return (
     <section className={styles.all} aria-labelledby="all-sections">
       <SectionHeading
         id="all-sections"
-        title={`All ${sections.length} sections`}
+        title={sections.length < total ? `${sections.length} of ${total} sections` : `All ${sections.length} sections`}
         aside={
           <div className={styles.orders} role="group" aria-label="Order">
             {ORDERS.map(([value, label]) => (

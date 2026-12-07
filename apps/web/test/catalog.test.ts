@@ -37,6 +37,17 @@ describe("catalog answers for the pages", () => {
     ]);
   });
 
+  it("calls the one group All topics while no topic is filed under a category", () => {
+    const categories = toCategories({
+      categories: [],
+      topics: [
+        { slug: "postgres", name: "Postgres", description: null, category: null, sectionCount: 9 },
+        { slug: "k3s", name: "K3s", description: null, category: null, sectionCount: 2 },
+      ],
+    });
+    expect(categories.map((c) => [c.slug, c.name, c.topics.length])).toEqual([["all", "All topics", 2]]);
+  });
+
   it("names the ladder's stages from its order", () => {
     const steps = (n: number) => ladderStages(Array.from({ length: n }, () => ({}) as Section)).map((s) => s.stage);
     expect(steps(1)).toEqual(["start"]);
