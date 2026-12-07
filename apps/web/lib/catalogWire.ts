@@ -84,6 +84,21 @@ export interface WireCoursesOutput {
   courses: WireCourse[];
 }
 
+/**
+ * Asked of the catalog, not in #27: `catalog/stats` ({} in) and
+ * `catalog/videos` ({ kind?, limit, offset } in, newest first).
+ */
+export interface WireStatsOutput {
+  streams: number;
+  totalSeconds: number;
+  sections: number;
+}
+
+export interface WireVideosOutput {
+  videos: (WireVideo & { sectionCount: number })[];
+  page: WirePage;
+}
+
 export interface WireVideoOutput {
   video: WireVideo & {
     description: string;

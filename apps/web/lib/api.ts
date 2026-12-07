@@ -5,13 +5,15 @@
  * pages never know which one they read.
  */
 import { createApiClient, type CallApi } from "@asklog-lms/contracts";
-import { toCategories, toCourse, toSearch, toStream, toTopic } from "./catalog";
+import { toCategories, toCourse, toSearch, toStream, toTopic, toVideo } from "./catalog";
 import type {
   WireCoursesOutput,
   WireSearchOutput,
+  WireStatsOutput,
   WireTopicOutput,
   WireTopicsOutput,
   WireVideoOutput,
+  WireVideosOutput,
 } from "./catalogWire";
 import { sampleApi } from "./sampleApi";
 import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
@@ -113,8 +115,11 @@ async function optional<T>(fn: string, input: object, empty: T): Promise<T> {
 const rpcApi: Api = {
   // Not in the catalog functions yet; until they are, home leaves out the
   // counts and the stream lists.
-  overview: () => optional<Overview | null>("catalog/stats", {}, null),
-  streams: ({ limit }) => optional<Stream[]>("catalog/videos", { kind: "live", limit }, []),
+  overview: () => optional<WireStatsOutput | null>("catalog/stats", {}, null),
+  streams: async ({ limit }) => {
+    const out = await optional<WireVideosOutput | null>("catalog/videos", { kind: "live", limit }, null);
+    return out ? out.videos.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount })) : [];
+  },
   categories: async () => toCategories(await call<WireTopicsOutput>("catalog/topics")),
   topic: async (slug) => {
     const out = await maybe<WireTopicOutput>("catalog/topic", { slug, limit: PAGE_SIZE_MAX });
