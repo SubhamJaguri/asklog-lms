@@ -5,6 +5,7 @@
  */
 import type { AdminVideo, AdminVideoFilter, AdminVideosOutput, AdminVideosQuery } from "@asklog-lms/contracts";
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { nextPageReachable } from "../../catalog/read.js";
 import { ApiError } from "../../core/errors.js";
 import type { Db } from "../../db/client.js";
 import { courseModules, courses, lessons, sections, videos } from "../../db/schema.js";
@@ -38,16 +39,20 @@ export async function listVideos(db: Db, { filter, limit, offset }: AdminVideosQ
   ]);
   return {
     videos: await withCourses(db, rows.slice(0, limit)),
-    page: { limit, offset, hasMore: rows.length > limit },
+    page: { limit, offset, hasMore: rows.length > limit && nextPageReachable({ limit, offset }) },
     flaggedCount: flagged!.n,
   };
 }
 
-export async function resolveFlag(db: Db, videoId: string, resolution: string): Promise<AdminVideo> {
+export async function resolveFlag(db: Db, videoId: string, flaggedAt: string, resolution: string): Promise<AdminVideo> {
   await db.transaction(async (tx) => {
     const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
     if (!video) throw notFound();
     if (!video.flaggedAt || video.flagResolvedAt) throw new ApiError("This video has no open flag.", "CONFLICT");
+    // Timestamps travel as milliseconds; the flag the streamer saw is the one they resolve.
+    if (video.flaggedAt.getTime() !== new Date(flaggedAt).getTime()) {
+      throw new ApiError("The video was flagged again since you looked: review it again.", "CONFLICT");
+    }
     const now = new Date();
     await tx.update(videos).set({ flagResolvedAt: now, resolution, updatedAt: now }).where(eq(videos.id, videoId));
   });
@@ -63,6 +68,9 @@ export async function updateVideo(
   await db.transaction(async (tx) => {
     const [video] = await tx.select().from(videos).where(eq(videos.id, videoId)).for("update");
     if (!video) throw notFound();
+    if (change.playbackConfirmed && video.playbackConfirmedAt === null && video.availability !== "available") {
+      throw new ApiError("Only a video YouTube serves can be confirmed to play.", "CONFLICT");
+    }
     const now = new Date();
     // Confirming again keeps who confirmed first, and when.
     const confirm =

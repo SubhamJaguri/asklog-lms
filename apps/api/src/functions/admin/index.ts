@@ -29,7 +29,7 @@ export const functions: AnyApiFunction[] = [
     auth: "admin",
     inputSchema: adminVideoResolveInput,
     outputSchema: adminVideoResolveOutput,
-    run: async ({ videoId, resolution }) => resolveFlag(db(), videoId, resolution),
+    run: async ({ videoId, flaggedAt, resolution }) => resolveFlag(db(), videoId, flaggedAt, resolution),
   },
   {
     name: "video-update",

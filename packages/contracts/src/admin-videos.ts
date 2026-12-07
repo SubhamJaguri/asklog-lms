@@ -85,11 +85,13 @@ export type AdminVideosOutput = z.infer<typeof adminVideosOutput>;
 
 /**
  * `admin/video-resolve`: resolves a video's flag, saying how ("replaced the
- * lesson", "asked to make it public again"). A video with no open flag is
- * `CONFLICT`. The ingest flags it again if it stops playing again later.
+ * lesson", "asked to make it public again"). `flaggedAt` is the flag the
+ * streamer reviewed, as `admin/videos` listed it: when that flag is no
+ * longer the open one (resolved already, or flagged again since), it is
+ * `CONFLICT`, so a stale page never closes a newer flag.
  */
 export const adminVideoResolveInput = z
-  .object({ videoId: id, resolution: z.string().trim().min(1).max(RESOLUTION_MAX) })
+  .object({ videoId: id, flaggedAt: isoTime, resolution: z.string().trim().min(1).max(RESOLUTION_MAX) })
   .strict();
 export type AdminVideoResolveInput = z.infer<typeof adminVideoResolveInput>;
 export const adminVideoResolveOutput = adminVideoSchema;
@@ -99,7 +101,8 @@ export const adminVideoResolveOutput = adminVideoSchema;
 /**
  * `admin/video-update`: confirms (or withdraws the confirmation) that a
  * video plays for everyone, and hides or shows it by hand. Only the fields
- * sent change.
+ * sent change. Only an available video can be confirmed: `CONFLICT`
+ * otherwise.
  */
 export const adminVideoUpdateInput = z
   .object({ videoId: id, playbackConfirmed: z.boolean().optional(), excluded: z.boolean().optional() })
