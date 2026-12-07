@@ -257,3 +257,14 @@ export interface LessonProgress {
    */
   resume: { lessonId: string; positionSeconds: number } | null;
 }
+
+/** A line of a section's transcript. */
+export interface TranscriptLine {
+  startSeconds: number;
+  text: string;
+}
+
+/** A section with what the player shows under it. */
+export interface SectionDetail extends Section {
+  transcript: TranscriptLine[];
+}

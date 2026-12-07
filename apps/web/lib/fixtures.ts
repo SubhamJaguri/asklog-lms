@@ -16,6 +16,7 @@ import type {
   Section,
   Stream,
   TopicRef,
+  TranscriptLine,
 } from "./types";
 
 const TITLE = "Vibe coding an app like a senior engineer";
@@ -174,7 +175,7 @@ const seeds: SectionSeed[] = [
   { id: "nov25-chat", stream: S.nov25, start: t(1, 38, 45), end: t(2, 5, 10), title: "Questions from chat", level: "beginner", topics: [T.buildInPublic], line: [t(1, 40), "Someone asks whether serverless Postgres solves this. Short answer: it moves the problem."] },
   { id: "nov25-n1", stream: S.nov25, start: t(2, 5, 10), end: t(2, 36, 30), title: "Fixing an N+1 in the invoices list", level: "intermediate", topics: [T.postgres, T.pagination], line: [t(2, 8, 45), "One query per invoice for its customer. Postgres is fast, but not two hundred round trips fast."] },
   { id: "nov25-first-run", stream: S.nov25, start: t(2, 36, 30), end: t(3, 2, 15), title: "Load test, first run", level: "intermediate", topics: [T.loadTesting], line: [t(2, 40), "Fifty users fine, a hundred fine, and then the error rate climbs."] },
-  { id: "nov25-too-many", stream: S.nov25, start: t(3, 2, 15), end: t(3, 11, 50), title: "\"Too many clients\" under a load test", level: "intermediate", topics: [T.postgres, T.loadTesting], line: [t(3, 4, 2), "...at two hundred virtual users Postgres says sorry, too many clients, so the pool is opening connections it never gives back..."] },
+  { id: "nov25-too-many", stream: S.nov25, start: t(3, 2, 15), end: t(3, 11, 50), title: "\"Too many clients\" under a load test", level: "intermediate", topics: [T.postgres, T.loadTesting], summary: "A k6 load test on the app's API hits Postgres' connection limit at about two hundred users. Subham reads the error, explains why raising max_connections only moves the wall, and puts pgBouncer in transaction mode in front.", line: [t(3, 4, 2), "...at two hundred virtual users Postgres says sorry, too many clients, so the pool is opening connections it never gives back..."] },
   { id: "nov25-transaction", stream: S.nov25, start: t(3, 11, 50), end: t(3, 48), title: "pgBouncer in transaction mode", level: "intermediate", topics: [T.pgbouncer, T.postgres], line: [t(3, 14, 20), "Transaction mode, twenty real connections, and the same three hundred users get zero errors."] },
   { id: "nov25-review", stream: S.nov25, start: t(3, 48), end: t(4, 30, 10), title: "Reviewing the agent's pull request", level: "intermediate", topics: [T.claudeCode, T.codex], line: [t(3, 52), "Read the diff like a reviewer who has to own it in production."] },
   { id: "nov25-wrap", stream: S.nov25, start: t(4, 30, 10), end: t(5, 5), title: "Wrap-up and what is next", level: "beginner", topics: [T.buildInPublic], line: [t(4, 33), "Next time: backups, and restoring them for real."] },
@@ -399,4 +400,20 @@ export const lessonProgress: Record<string, LessonProgress> = {
     // Seconds from the start of the video: 3:04:02, inside lesson 6's section.
     resume: { lessonId: "lesson-6", positionSeconds: t(3, 4, 2) },
   },
+};
+
+/** Transcripts for the sections that have one in the sample, by section id. */
+export const transcripts: Record<string, TranscriptLine[]> = {
+  "nov25-too-many": [
+    { startSeconds: t(3, 2, 15), text: "Okay, k6 is ramping. Fifty users, a hundred, still fine." },
+    { startSeconds: t(3, 3, 10), text: "Two hundred\u2026 and there it is. Errors all over the API logs." },
+    {
+      startSeconds: t(3, 4, 2),
+      text: "At two hundred virtual users Postgres says sorry, too many clients already, so every request is opening its own connection.",
+    },
+    { startSeconds: t(3, 5, 20), text: "Our Next.js routes behave like serverless here: each one grabs a connection and never shares it." },
+    { startSeconds: t(3, 6, 45), text: "We could raise max_connections, but every connection costs Postgres memory. That only moves the wall." },
+    { startSeconds: t(3, 8, 30), text: "So the pool goes in the middle. pgBouncer, transaction mode, twenty real connections." },
+    { startSeconds: t(3, 10, 55), text: "Run it again\u2026 three hundred users, zero errors. That is the fix." },
+  ],
 };

@@ -14,6 +14,8 @@ import {
   type CourseProgressOutput,
   type CoursesOutput,
   type ProgressCourseInput,
+  type ProgressMarkInput,
+  type ProgressPositionInput,
   type SearchInput,
   type SearchOutput,
   type StatsOutput,
@@ -46,6 +48,7 @@ import type {
   CourseProgress,
   CourseSummary,
   LessonProgress,
+  SectionDetail,
   Overview,
   SearchQuery,
   SearchHit,
@@ -85,6 +88,12 @@ export interface Api {
   course(slug: string): Promise<CourseDetail | null>;
   /** The signed-in learner's lessons done in a course, and where to resume; empty when signed out. */
   courseProgress(slug: string): Promise<LessonProgress>;
+  /** A section with its transcript, or null when there is no such section to show. */
+  section(id: string): Promise<SectionDetail | null>;
+  /** Marks a course lesson done, or not done. Needs a signed-in learner. */
+  markLesson(lessonId: string, done: boolean): Promise<void>;
+  /** Saves where the learner is in a lesson, in seconds from the start of its video. Needs a signed-in learner. */
+  saveLessonPosition(lessonId: string, positionSeconds: number): Promise<void>;
 }
 
 /** Enough matches for a screenful, and the most catalog pages one search reads for them. */
@@ -204,6 +213,14 @@ const rpcApi: Api = {
   },
   courseProgress: (slug) =>
     mine<CourseProgressOutput>("progress/course", { done: [], resume: null }, { slug } satisfies ProgressCourseInput),
+  section: (id) => maybe("catalog/section", { id }),
+  markLesson: async (lessonId, done) => {
+    await call("progress/mark", { lessonId, done } satisfies ProgressMarkInput, signedInCall);
+  },
+  saveLessonPosition: async (lessonId, positionSeconds) => {
+    const input = { lessonId, positionSeconds: Math.floor(positionSeconds) } satisfies ProgressPositionInput;
+    await call("progress/position", input, signedInCall);
+  },
 };
 
 export const api: Api = SAMPLE_DATA ? sampleApi : rpcApi;

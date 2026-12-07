@@ -77,7 +77,18 @@
 .hitbox {
   display: flex;
   align-items: center;
+  width: 100%;
   height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* An uncovered stretch: the bare track at the bar's middle. */
+.gap {
+  align-self: center;
+  height: 2px;
+  background: var(--line-strong);
 }
 
 .bar {
@@ -149,6 +160,13 @@
 
 .ticks > .tickEnd {
   right: 0;
+}
+
+/* Phones keep only the two ends. */
+@media (max-width: 720px) {
+  .ticks > span:not(:first-child, .tickEnd) {
+    display: none;
+  }
 }
 
 .legend {
