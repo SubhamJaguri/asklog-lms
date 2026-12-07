@@ -20,7 +20,7 @@ const COPY: Record<SignInIntent | "default", { title: string; back: string }> = 
 };
 
 /** Why the api sent the learner back here, in words (better-auth's error codes). */
-function describeError(code: string): string {
+export function describeError(code: string): string {
   switch (code.toUpperCase()) {
     case "INVALID_TOKEN":
     case "EXPIRED_TOKEN":
@@ -31,7 +31,12 @@ function describeError(code: string): string {
     case "EMAIL_NOT_FOUND":
       return "That account did not share an email address. Try another way to sign in.";
     case "PROVIDER_NOT_FOUND":
+    case "OAUTH_PROVIDER_NOT_FOUND":
       return "That way of signing in is not available right now. Try another.";
+    case "EMAIL_NOT_VERIFIED":
+      return "That account's email address is not verified there. Verify it with them, or sign in with an emailed link.";
+    case "ACCOUNT_NOT_LINKED":
+      return "This email address already has an account here, and that account has not verified it there. Sign in with an emailed link instead.";
     default:
       return "Sign-in did not finish. Try again.";
   }
