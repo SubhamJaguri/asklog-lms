@@ -96,7 +96,7 @@ function fakeApi(videos: YouTubeVideo[], listed = videos.map((v) => v.id)) {
 
 function fakeFeed(videos: FeedVideo[], embed: Record<string, EmbedStatus> = {}) {
   return {
-    getChannel: async () => ({ title: "Asklog", videos }),
+    getChannel: async () => ({ channelId: CHANNEL, title: "Asklog", videos }),
     embedStatus: async (id: string) => embed[id] ?? "embeddable",
   } as unknown as YouTubeFeed;
 }
@@ -325,7 +325,7 @@ describe("runs", () => {
   it("stops a run at its deadline, records why, and frees the slot for the next one", async () => {
     const store = new MemoryStore();
     const hanging = {
-      getChannel: async () => ({ title: "Asklog", videos: [{ id: "a", channelId: CHANNEL, title: "A", description: "", publishedAt: NOW, thumbnailUrl: null }] }),
+      getChannel: async () => ({ channelId: CHANNEL, title: "Asklog", videos: [{ id: "a", channelId: CHANNEL, title: "A", description: "", publishedAt: NOW, thumbnailUrl: null }] }),
       // Never answers; gives up only when the run's signal fires.
       embedStatus: (_id: string, signal: AbortSignal) =>
         new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
@@ -338,6 +338,54 @@ describe("runs", () => {
       error: "Run stopped at its 0.05 s deadline",
     });
     await expect(runIngest(context(store, null, fakeFeed([])), manualSync)).resolves.toMatchObject({ runId: "run-2" });
+  });
+
+  it("fails a run at its deadline even when the last write is what ran late", async () => {
+    const store = new MemoryStore();
+    const saveVideo = store.saveVideo.bind(store);
+    store.saveVideo = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      return saveVideo(...args);
+    };
+
+    const feed = fakeFeed([{ id: "a", channelId: CHANNEL, title: "A", description: "", publishedAt: NOW, thumbnailUrl: null }]);
+    await expect(runIngest({ ...context(store, null, feed), runDeadlineMs: 40 }, manualSync)).rejects.toThrow("deadline");
+
+    expect(store.runs[0]?.finished?.error).toBe("Run stopped at its 0.04 s deadline");
+  });
+
+  it("on a failed check, starts no more and cancels the rest before recording the failure", async () => {
+    const store = new MemoryStore();
+    const events: string[] = [];
+    const finishRun = store.finishRun.bind(store);
+    store.finishRun = async (...args) => {
+      events.push("finished");
+      return finishRun(...args);
+    };
+    const feed = {
+      getChannel: async () => ({
+        channelId: CHANNEL,
+        title: "Asklog",
+        videos: Array.from({ length: 10 }, (_, i) => ({ id: `v${i}`, channelId: CHANNEL, title: "V", description: "", publishedAt: NOW, thumbnailUrl: null })),
+      }),
+      embedStatus: (id: string, signal: AbortSignal) => {
+        events.push(`start ${id}`);
+        if (id === "v0") return Promise.reject(new Error("oEmbed for v0: 500"));
+        // The others answer only when cancelled.
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener("abort", () => {
+            events.push(`cancelled ${id}`);
+            reject(signal.reason);
+          }),
+        );
+      },
+    } as unknown as YouTubeFeed;
+
+    await expect(runIngest(context(store, null, feed), manualSync)).rejects.toThrow("oEmbed for v0: 500");
+
+    expect(events).toEqual(["start v0", "start v1", "start v2", "start v3", "cancelled v1", "cancelled v2", "cancelled v3", "finished"]);
+    expect(store.runs[0]?.finished?.error).toBe("oEmbed for v0: 500");
+    expect(store.videos.size).toBe(0);
   });
 
   it("checks at most four embeds at a time", async () => {

@@ -54,6 +54,8 @@ export class YouTubeFeed {
     const response = await this.#fetch(url, { signal: this.#signal(signal) });
     if (!response.ok) throw new Error(`YouTube feed for ${channelId}: ${response.status}`);
     const feed = parseFeed(await response.text());
+    // Checked at the root too: a feed with no entries must still be this channel's.
+    if (feed.channelId !== channelId) throw new Error(`YouTube feed for ${channelId} is the feed of ${feed.channelId}`);
     const stranger = feed.videos.find((video) => video.channelId !== channelId);
     if (stranger) throw new Error(`YouTube feed for ${channelId} lists ${stranger.id} from ${stranger.channelId}`);
     return feed;
@@ -91,20 +93,25 @@ export class YouTubeFeed {
 }
 
 export interface Feed {
+  /** The channel's id ("UC..."). */
+  channelId: string;
   title: string;
   videos: FeedVideo[];
 }
 
-/** A YouTube channel feed's title and entries. Throws for any other document. */
+/** A YouTube channel feed's channel, title and entries. Throws for any other document. */
 export function parseFeed(xml: string): Feed {
-  let document: { feed?: { title?: unknown; entry?: Partial<FeedEntry>[] } };
+  let document: { feed?: { "yt:channelId"?: unknown; title?: unknown; entry?: Partial<FeedEntry>[] } };
   try {
     document = parser.parse(xml) as typeof document;
   } catch (error) {
     throw new Error("The YouTube feed is not XML", { cause: error });
   }
   const feed = document.feed;
-  if (!feed || typeof feed.title !== "string") throw new Error("The YouTube feed is not a channel feed");
+  const root = feed?.["yt:channelId"];
+  if (!feed || typeof feed.title !== "string" || typeof root !== "string" || root === "") {
+    throw new Error("The YouTube feed is not a channel feed");
+  }
   const entries = (feed.entry ?? []).map((entry, i) => {
     const missing = (["yt:videoId", "yt:channelId", "title", "published"] as const).filter((key) => typeof entry[key] !== "string");
     if (missing.length > 0 || Number.isNaN(Date.parse(entry.published!))) {
@@ -120,7 +127,8 @@ export function parseFeed(xml: string): Feed {
     publishedAt: new Date(entry.published),
     thumbnailUrl: entry["media:group"]?.["media:thumbnail"]?.["@_url"] ?? null,
   }));
-  return { title: feed.title, videos };
+  // The feed's root writes the id without its "UC" prefix; entries keep it.
+  return { channelId: root.startsWith("UC") ? root : `UC${root}`, title: feed.title, videos };
 }
 
 interface FeedEntry {

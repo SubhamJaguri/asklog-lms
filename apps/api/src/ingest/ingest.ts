@@ -117,6 +117,8 @@ async function launch(context: IngestContext, request: IngestRequest) {
     try {
       if (context.youtube) await ingestFromApi(context, context.youtube, request.kind, counts, signal);
       else await ingestFromFeed(context, request.kind, counts, signal);
+      // A last write that ran past the deadline still fails the run.
+      signal.throwIfAborted();
     } catch (caught) {
       const error = signal.aborted ? new Error(`Run stopped at its ${deadlineMs / 1000} s deadline`, { cause: caught }) : caught;
       await context.store.finishRun(runId, { counts, error: errorMessage(error) });
@@ -146,10 +148,10 @@ async function ingestFromApi(
   if (kind === "reconcile") for (const video of await store.knownVideos(channel.id)) ids.add(video.externalId);
 
   const found = new Map((await youtube.getVideos([...ids], signal)).map((video) => [video.id, video]));
-  const statuses = await mapLimit([...ids], EMBED_CHECKS_AT_ONCE, async (id) => {
+  const statuses = await mapLimit([...ids], EMBED_CHECKS_AT_ONCE, signal, async (id, checkSignal) => {
     const status = availability(found.get(id), channel.id);
     // The API's word on embedding, checked against the embed endpoint itself.
-    return status.available ? fromEmbedStatus(await feed.embedStatus(id, signal)) : status;
+    return status.available ? fromEmbedStatus(await feed.embedStatus(id, checkSignal)) : status;
   });
   for (const [i, id] of [...ids].entries()) {
     signal.throwIfAborted();
@@ -190,8 +192,8 @@ async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: 
   signal.throwIfAborted();
   await store.upsertChannel({ externalId: channelId, handle: null, title: channel.title });
 
-  const statuses = await mapLimit(channel.videos, EMBED_CHECKS_AT_ONCE, async (video) =>
-    fromEmbedStatus(await feed.embedStatus(video.id, signal)),
+  const statuses = await mapLimit(channel.videos, EMBED_CHECKS_AT_ONCE, signal, async (video, checkSignal) =>
+    fromEmbedStatus(await feed.embedStatus(video.id, checkSignal)),
   );
   for (const [i, video] of channel.videos.entries()) {
     signal.throwIfAborted();
@@ -224,7 +226,9 @@ async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: 
   const windowStart =
     channel.videos.length < FEED_SIZE ? -Infinity : Math.min(...channel.videos.map((video) => video.publishedAt.getTime()));
   const missing = (await store.knownVideos(channelId)).filter((video) => !listed.has(video.externalId));
-  const embeds = await mapLimit(missing, EMBED_CHECKS_AT_ONCE, (video) => feed.embedStatus(video.externalId, signal));
+  const embeds = await mapLimit(missing, EMBED_CHECKS_AT_ONCE, signal, (video, checkSignal) =>
+    feed.embedStatus(video.externalId, checkSignal),
+  );
   for (const [i, video] of missing.entries()) {
     signal.throwIfAborted();
     let status = fromEmbedStatus(embeds[i]!);
@@ -236,17 +240,36 @@ async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: 
   }
 }
 
-/** `work` over `items`, at most `limit` at a time; results in input order. */
-async function mapLimit<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+/**
+ * `work` over `items`, at most `limit` at a time; results in input order.
+ * The first failure stops it: nothing new starts, the work in flight is
+ * cancelled through its signal, and it settles before that failure is thrown,
+ * so nothing is still running once the run is recorded as failed.
+ */
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  signal: AbortSignal,
+  work: (item: T, signal: AbortSignal) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = new Array(items.length);
+  const failed = new AbortController();
+  const workSignal = AbortSignal.any([signal, failed.signal]);
+  let failure: { error: unknown } | null = null;
   let next = 0;
   const worker = async () => {
-    while (next < items.length) {
+    while (!failure && next < items.length) {
       const i = next++;
-      results[i] = await work(items[i]!);
+      try {
+        results[i] = await work(items[i]!, workSignal);
+      } catch (error) {
+        failure ??= { error };
+        failed.abort();
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  if (failure) throw (failure as { error: unknown }).error;
   return results;
 }
 

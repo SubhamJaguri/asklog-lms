@@ -8,6 +8,7 @@ import { YouTubeFeed, parseFeed } from "../src/ingest/youtube/feed.js";
 // Trimmed from the channel's real feed.
 const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <yt:channelId>uSGmiNKS2yBPbCWfh3SG3w</yt:channelId>
  <title>Asklog</title>
  <entry>
   <id>yt:video:mdafmzOEzWU</id>
@@ -31,9 +32,11 @@ const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 </feed>`;
 
 describe("parseFeed", () => {
-  it("reads the channel title and every entry", () => {
+  it("reads the channel, its title and every entry", () => {
     const feed = parseFeed(FEED);
 
+    // The root's id lacks the "UC" prefix in the real feed.
+    expect(feed.channelId).toBe("UCuSGmiNKS2yBPbCWfh3SG3w");
     expect(feed.title).toBe("Asklog");
     expect(feed.videos).toEqual([
       {
@@ -57,17 +60,22 @@ describe("parseFeed", () => {
   });
 
   it("reads a feed with no videos", () => {
-    expect(parseFeed("<feed><title>Empty</title></feed>")).toEqual({ title: "Empty", videos: [] });
+    expect(parseFeed("<feed><yt:channelId>UCempty</yt:channelId><title>Empty</title></feed>")).toEqual({
+      channelId: "UCempty",
+      title: "Empty",
+      videos: [],
+    });
   });
 
   it("refuses anything that is not a complete channel feed", () => {
     expect(() => parseFeed("<!doctype html><html><body>Before you continue to YouTube</body></html>")).toThrow("not a channel feed");
     expect(() => parseFeed("")).toThrow("not a channel feed");
-    expect(() => parseFeed("<feed><title>A</title><entry><title>No id</title></entry></feed>")).toThrow(
+    expect(() => parseFeed("<feed><title>No channel</title></feed>")).toThrow("not a channel feed");
+    expect(() => parseFeed("<feed><yt:channelId>UCa</yt:channelId><title>A</title><entry><title>No id</title></entry></feed>")).toThrow(
       "entry 1 is incomplete: yt:videoId, yt:channelId, published",
     );
     expect(() =>
-      parseFeed("<feed><title>A</title><entry><yt:videoId>a</yt:videoId><yt:channelId>UC</yt:channelId><title>T</title><published>soon</published></entry></feed>"),
+      parseFeed("<feed><yt:channelId>UCa</yt:channelId><title>A</title><entry><yt:videoId>a</yt:videoId><yt:channelId>UC</yt:channelId><title>T</title><published>soon</published></entry></feed>"),
     ).toThrow("entry 1 is incomplete: published");
   });
 });
@@ -88,8 +96,15 @@ describe("YouTubeFeed.getChannel", () => {
     await expect(answering(500, "").getChannel("UCuSGmiNKS2yBPbCWfh3SG3w")).rejects.toThrow("500");
   });
 
+  it("fails on another channel's feed, even one with no videos", async () => {
+    await expect(answering(200, FEED).getChannel("UCsomeoneelse")).rejects.toThrow("is the feed of UCuSGmiNKS2yBPbCWfh3SG3w");
+    const empty = "<feed><yt:channelId>someoneelse</yt:channelId><title>Other</title></feed>";
+    await expect(answering(200, empty).getChannel("UCuSGmiNKS2yBPbCWfh3SG3w")).rejects.toThrow("is the feed of UCsomeoneelse");
+  });
+
   it("fails on a feed that lists another channel's videos", async () => {
-    await expect(answering(200, FEED).getChannel("UCsomeoneelse")).rejects.toThrow("lists mdafmzOEzWU from UCuSGmiNKS2yBPbCWfh3SG3w");
+    const mixed = FEED.replace("<yt:channelId>UCuSGmiNKS2yBPbCWfh3SG3w</yt:channelId>\n  <title>Short", "<yt:channelId>UCsomeoneelse</yt:channelId>\n  <title>Short");
+    await expect(answering(200, mixed).getChannel("UCuSGmiNKS2yBPbCWfh3SG3w")).rejects.toThrow("lists 1234567e890 from UCsomeoneelse");
   });
 
   it("gives up on a request that outlasts its deadline, body included", async () => {
