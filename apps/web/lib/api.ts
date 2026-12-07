@@ -18,6 +18,8 @@ import {
   type ProgressPositionInput,
   type SearchInput,
   type SearchOutput,
+  type SectionInput,
+  type SectionOutput,
   type StatsOutput,
   type TopicInput,
   type TopicOutput,
@@ -35,6 +37,7 @@ import {
   toCourse,
   toCourseDetail,
   toSection,
+  toSectionDetail,
   toStream,
   toTopic,
   toVideo,
@@ -215,11 +218,11 @@ const rpcApi: Api = {
     mine<CourseProgressOutput>("progress/course", { done: [], resume: null }, { slug } satisfies ProgressCourseInput),
   section: async (id) => {
     try {
-      return await maybe<SectionDetail>("catalog/section", { id });
+      const out = await maybe<SectionOutput>("catalog/section", { id } satisfies SectionInput);
+      return out && toSectionDetail(out);
     } catch (error) {
-      // Until the api offers catalog/section: a course lesson still plays its
-      // span without the transcript, and a section on its own reads as missing.
-      if (error instanceof ApiError && error.code === "UNKNOWN_FUNCTION") return null;
+      // A link whose id is not a catalog id (mistyped, or cut short) has nothing to play.
+      if (error instanceof ApiError && error.code === "INVALID_INPUT") return null;
       throw error;
     }
   },

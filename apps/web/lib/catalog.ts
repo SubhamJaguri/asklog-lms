@@ -10,6 +10,7 @@ import type {
   Lesson as CatalogLesson,
   LessonUnavailableReason,
   SearchOutput,
+  SectionOutput,
   SectionSummary,
   TopicOutput,
   TopicsOutput,
@@ -28,6 +29,7 @@ import type {
   SearchQuery,
   SearchResponse,
   Section,
+  SectionDetail,
   Stream,
   StreamDetail,
   TimeFilter,
@@ -74,6 +76,14 @@ export function toCourse(c: CatalogCourse): CourseSummary {
     videoCount: 0,
     modules: [],
   };
+}
+
+/**
+ * catalog/section as the player reads it. The api keeps transcripts as plain
+ * text without times, so there are no lines to follow yet.
+ */
+export function toSectionDetail(out: SectionOutput): SectionDetail {
+  return { ...toSection(out.section), transcript: [] };
 }
 
 /** Why a lesson cannot play, as the course page says it after "Unavailable: ". */
