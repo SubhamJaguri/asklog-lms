@@ -54,11 +54,16 @@ export type LessonKind = (typeof LESSON_KINDS)[number];
 export const USER_ROLES = ["learner", "admin"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
-/** A chapter parsed from a video's description. */
+/**
+ * One chapter of a video, as listed in its YouTube description: what the
+ * ingest's parser returns and `videos.chapters` stores. Chapters exist only
+ * for a video of known length, so every end is known.
+ */
 export interface Chapter {
-  /** Seconds from the start of the video. */
-  start: number;
   title: string;
+  startSeconds: number;
+  /** The next chapter's start, or the video's end for the last one. */
+  endSeconds: number;
 }
 
 /** Ingest runs: a sync lists new and changed videos, a reconcile re-checks every known one. */

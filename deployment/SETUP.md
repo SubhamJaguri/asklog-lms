@@ -489,21 +489,29 @@ the pod uses the local socket, which needs no password.
 
 Only for a server whose Postgres first started before `asklog_migrator`
 existed: there, `init-app-role.sh` has already run, so the login and its
-Secret are created by hand, once, **before** the release that adds the api's
+Secret are created by hand, **before** the release that adds the api's
 migration step is deployed (without them the api pod waits in `Init` and
-the old one keeps serving). On the server:
+the old one keeps serving).
+
+The Secret is the source of the password: it is created once, and the
+database is then made to match it, so running this again (after a failure
+halfway, or by mistake) is safe and changes nothing that is already right.
+On the server:
 
 ```sh
-new=$(openssl rand -hex 32)
+kubectl -n asklog-lms get secret asklog-lms-postgres-migrator >/dev/null 2>&1 ||
+  kubectl -n asklog-lms create secret generic asklog-lms-postgres-migrator --save-config \
+    --from-literal=password="$(openssl rand -hex 32)"
+pw=$(kubectl -n asklog-lms get secret asklog-lms-postgres-migrator -o jsonpath='{.data.password}' | base64 -d)
 kubectl -n asklog-lms exec -i asklog-lms-postgres-0 -- \
-  psql -v ON_ERROR_STOP=1 -U postgres -v pw="$new" <<'SQL'
-CREATE ROLE asklog_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT
-  PASSWORD :'pw' IN ROLE asklog_owner;
+  psql -v ON_ERROR_STOP=1 -U postgres -v pw="$pw" <<'SQL'
+SELECT 'CREATE ROLE asklog_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT IN ROLE asklog_owner'
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'asklog_migrator')
+\gexec
+ALTER ROLE asklog_migrator PASSWORD :'pw';
 GRANT CONNECT ON DATABASE asklog TO asklog_migrator;
 SQL
-kubectl -n asklog-lms create secret generic asklog-lms-postgres-migrator --save-config \
-  --from-literal=password="$new"
-unset new
+unset pw
 ```
 
 **Check:**

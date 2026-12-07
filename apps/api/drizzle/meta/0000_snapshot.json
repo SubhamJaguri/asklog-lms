@@ -1,5 +1,5 @@
 {
-  "id": "efae0519-ff83-4a10-878d-b26b46c71da5",
+  "id": "b42825b4-3ae5-484f-a93b-2435241b17b5",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1619,6 +1619,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "topics_live_name_idx": {
+          "name": "topics_live_name_idx",
+          "columns": [
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "status <> 'rejected'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -2083,7 +2099,15 @@
         },
         "videos_unavailable_check": {
           "name": "videos_unavailable_check",
-          "value": "(availability = 'unavailable') = (unavailable_reason is not null and unavailable_since is not null)"
+          "value": "(availability = 'available' and unavailable_reason is null and unavailable_since is null) or (availability = 'unavailable' and unavailable_reason is not null and unavailable_since is not null)"
+        },
+        "videos_available_duration_check": {
+          "name": "videos_available_duration_check",
+          "value": "availability <> 'available' or (duration_seconds is not null and duration_seconds > 0)"
+        },
+        "videos_playback_confirmed_check": {
+          "name": "videos_playback_confirmed_check",
+          "value": "(playback_confirmed_at is null) = (playback_confirmed_by is null)"
         },
         "videos_duration_check": {
           "name": "videos_duration_check",

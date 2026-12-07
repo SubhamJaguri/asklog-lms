@@ -95,9 +95,9 @@ export async function seed(db: Db): Promise<void> {
           thumbnailUrl: "https://i.ytimg.com/vi/sample00003/hqdefault.jpg",
           viewCount: 920,
           chapters: [
-            { start: 0, title: "The problem" },
-            { start: 130, title: "Why serverless opens so many" },
-            { start: 405, title: "PgBouncer" },
+            { title: "The problem", startSeconds: 0, endSeconds: 130 },
+            { title: "Why serverless opens so many", startSeconds: 130, endSeconds: 405 },
+            { title: "PgBouncer", startSeconds: 405, endSeconds: 14 * 60 + 2 },
           ],
           ...available,
         },

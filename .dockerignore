@@ -27,3 +27,6 @@ node_modules
 **/id_dsa*
 **/id_ecdsa*
 **/id_ed25519*
+
+# The api's local Postgres data (apps/api/scripts/db.sh).
+apps/api/.pgdata

@@ -1,10 +1,7 @@
-/** One chapter of a video, as listed in its YouTube description. */
-export interface Chapter {
-  title: string;
-  startSeconds: number;
-  /** The next chapter's start, or the video's end for the last one. */
-  endSeconds: number;
-}
+import type { Chapter } from "@asklog-lms/contracts";
+
+// The shape `videos.chapters` stores, shared with the api's readers and the web.
+export type { Chapter };
 
 // A timestamp: "0:00", "05:30" or "1:02:03" (hours and minutes two digits at
 // most, seconds exactly two).

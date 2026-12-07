@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { db } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrate.js";
-import { courseModules, courses, ingestRuns, lessons, progress, sections, users, videos } from "../src/db/schema.js";
+import { courseModules, courses, ingestRuns, lessons, progress, sections, topics, users, videos } from "../src/db/schema.js";
 import { admin, testDatabaseUrl, useTestDatabase } from "./helpers/database.js";
 
 const database = useTestDatabase();
@@ -143,6 +143,20 @@ describe("the schema", () => {
   it("rejects a section that ends before it starts", async () => {
     const [video] = await db().select({ id: videos.id }).from(videos).limit(1);
     await violates(db().insert(sections).values({ videoId: video!.id, startSeconds: 600, endSeconds: 60, title: "Backwards", source: "manual" }), /sections_span_check/);
+  });
+
+  it("rejects an available video with half an unavailability, no length, or half a confirmation", async () => {
+    const video = eq(videos.externalId, "sample00001");
+    await violates(db().update(videos).set({ unavailableReason: "removed" }).where(video), /videos_unavailable_check/);
+    await violates(db().update(videos).set({ unavailableSince: new Date() }).where(video), /videos_unavailable_check/);
+    await violates(db().update(videos).set({ durationSeconds: null }).where(video), /videos_available_duration_check/);
+    await violates(db().update(videos).set({ playbackConfirmedBy: null }).where(video), /videos_playback_confirmed_check/);
+  });
+
+  it("keeps one live topic per name, ignoring case, but lets a rejected name come back", async () => {
+    await violates(db().insert(topics).values({ slug: "kubernetes-2", name: "KUBERNETES" }), /topics_live_name_idx/);
+    await db().insert(topics).values({ slug: "old-name", name: "Old name", status: "rejected" });
+    await db().insert(topics).values({ slug: "old-name-again", name: "old name" });
   });
 
   it("requires an unavailable video to say why and since when", async () => {

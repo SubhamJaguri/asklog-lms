@@ -171,10 +171,17 @@ export const videos = pgTable(
     check("videos_privacy_status_check", oneOf("privacy_status", PRIVACY_STATUSES)),
     check("videos_availability_check", oneOf("availability", AVAILABILITIES)),
     check("videos_unavailable_reason_check", oneOf("unavailable_reason", UNAVAILABLE_REASONS)),
-    // A reason and a since exactly when unavailable.
+    // A reason and a since exactly when unavailable, neither when available.
     check(
       "videos_unavailable_check",
-      sql`(availability = 'unavailable') = (unavailable_reason is not null and unavailable_since is not null)`,
+      sql`(availability = 'available' and unavailable_reason is null and unavailable_since is null) or (availability = 'unavailable' and unavailable_reason is not null and unavailable_since is not null)`,
+    ),
+    // An available video has a length to play (src/ingest/eligibility.ts: no
+    // known length is not_ready); an unavailable one may have none.
+    check("videos_available_duration_check", sql`availability <> 'available' or (duration_seconds is not null and duration_seconds > 0)`),
+    check(
+      "videos_playback_confirmed_check",
+      sql`(playback_confirmed_at is null) = (playback_confirmed_by is null)`,
     ),
     check("videos_duration_check", sql`duration_seconds >= 0`),
     check("videos_view_count_check", sql`view_count >= 0`),
@@ -262,6 +269,8 @@ export const topics = pgTable(
   (t) => [
     index().on(t.categoryId),
     foreignKey({ columns: [t.parentId], foreignColumns: [t.id] }),
+    // One live topic per name, ignoring case; a rejected topic's name may be proposed again.
+    uniqueIndex("topics_live_name_idx").on(sql`lower(${t.name})`).where(sql`status <> 'rejected'`),
     slugCheck("topics"),
     check("topics_status_check", oneOf("status", REVIEW_STATUSES)),
     check("topics_parent_check", sql`parent_id <> id`),

@@ -262,7 +262,9 @@ CREATE TABLE "videos" (
 	CONSTRAINT "videos_privacy_status_check" CHECK (privacy_status in ('public', 'unlisted', 'private')),
 	CONSTRAINT "videos_availability_check" CHECK (availability in ('available', 'unavailable')),
 	CONSTRAINT "videos_unavailable_reason_check" CHECK (unavailable_reason in ('removed', 'unlisted', 'not_embeddable', 'not_ready', 'other_channel')),
-	CONSTRAINT "videos_unavailable_check" CHECK ((availability = 'unavailable') = (unavailable_reason is not null and unavailable_since is not null)),
+	CONSTRAINT "videos_unavailable_check" CHECK ((availability = 'available' and unavailable_reason is null and unavailable_since is null) or (availability = 'unavailable' and unavailable_reason is not null and unavailable_since is not null)),
+	CONSTRAINT "videos_available_duration_check" CHECK (availability <> 'available' or (duration_seconds is not null and duration_seconds > 0)),
+	CONSTRAINT "videos_playback_confirmed_check" CHECK ((playback_confirmed_at is null) = (playback_confirmed_by is null)),
 	CONSTRAINT "videos_duration_check" CHECK (duration_seconds >= 0),
 	CONSTRAINT "videos_view_count_check" CHECK (view_count >= 0),
 	CONSTRAINT "videos_chapters_check" CHECK (jsonb_typeof(chapters) = 'array'),
@@ -300,6 +302,7 @@ CREATE INDEX "section_topics_topic_id_index" ON "section_topics" USING btree ("t
 CREATE INDEX "sections_search_idx" ON "sections" USING gin ("search_vector");--> statement-breakpoint
 CREATE INDEX "sessions_user_id_index" ON "sessions" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "topics_category_id_index" ON "topics" USING btree ("category_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "topics_live_name_idx" ON "topics" USING btree (lower("name")) WHERE status <> 'rejected';--> statement-breakpoint
 CREATE INDEX "verifications_identifier_index" ON "verifications" USING btree ("identifier");--> statement-breakpoint
 CREATE INDEX "videos_channel_id_published_at_index" ON "videos" USING btree ("channel_id","published_at" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "videos_search_idx" ON "videos" USING gin ("search_vector");
