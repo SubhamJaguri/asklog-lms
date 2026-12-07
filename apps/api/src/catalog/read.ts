@@ -101,10 +101,13 @@ function spanSeconds(start: number, end: number | null, videoSeconds: number | n
 }
 
 /** Section rows with their videos, each given its visible topics. */
-async function withTopics(rows: { section: SectionRow; video: VideoRow }[]): Promise<SectionSummary[]> {
+/** What a read runs on: the pool, or a transaction's connection. */
+type Reader = Pick<Db, "select">;
+
+async function withTopics(rows: { section: SectionRow; video: VideoRow }[], q: Reader = db()): Promise<SectionSummary[]> {
   const ids = rows.map((r) => r.section.id);
   const tags = ids.length
-    ? await db()
+    ? await q
         .select({ sectionId: sectionTopics.sectionId, slug: topics.slug, name: topics.name })
         .from(sectionTopics)
         .innerJoin(topics, eq(topics.id, sectionTopics.topicId))
@@ -118,8 +121,8 @@ async function withTopics(rows: { section: SectionRow; video: VideoRow }[]): Pro
   }));
 }
 
-function visibleSections() {
-  return db()
+function visibleSections(q: Reader = db()) {
+  return q
     .select({ section: sectionColumns, video: videoColumns })
     .from(sections)
     .innerJoin(videos, eq(videos.id, sections.videoId));
@@ -519,28 +522,38 @@ export async function getVideo(input: { id: string }): Promise<VideoOutput> {
  * section that is not approved, or whose video does not show, is NOT_FOUND,
  * as if it did not exist.
  */
-export async function getSection(input: { id: string }): Promise<SectionOutput> {
-  const [anchor] = await visibleSections().where(and(eq(sections.id, input.id), sectionVisible));
-  if (!anchor) throw new ApiError("No such section.", "NOT_FOUND");
-  // The visible sections just before and after it: one row each way on the
-  // (video_id, start_seconds) index, where a start is unique within a video.
-  const sameVideo = and(eq(sections.videoId, anchor.video.id), sectionVisible);
-  const [before, after] = await Promise.all([
-    visibleSections()
-      .where(and(sameVideo, lt(sections.startSeconds, anchor.section.startSeconds)))
-      .orderBy(desc(sections.startSeconds))
-      .limit(1),
-    visibleSections()
-      .where(and(sameVideo, gt(sections.startSeconds, anchor.section.startSeconds)))
-      .orderBy(asc(sections.startSeconds))
-      .limit(1),
-  ]);
-  const [section, ...around] = await withTopics([anchor, ...before, ...after]);
-  return {
-    section: section!,
-    previous: before.length ? around[0]! : null,
-    next: after.length ? around.at(-1)! : null,
-  };
+export async function getSection(
+  input: { id: string },
+  /** For tests: runs between reading the section and its neighbours. */
+  between?: () => Promise<void>,
+): Promise<SectionOutput> {
+  // One snapshot for every read, so a video withdrawn meanwhile cannot leave
+  // a visible section with its neighbours already gone.
+  return db().transaction(
+    async (tx) => {
+      const [anchor] = await visibleSections(tx).where(and(eq(sections.id, input.id), sectionVisible));
+      if (!anchor) throw new ApiError("No such section.", "NOT_FOUND");
+      await between?.();
+      // The visible sections just before and after it: one row each way on the
+      // (video_id, start_seconds) index, where a start is unique within a video.
+      const sameVideo = and(eq(sections.videoId, anchor.video.id), sectionVisible);
+      const before = await visibleSections(tx)
+        .where(and(sameVideo, lt(sections.startSeconds, anchor.section.startSeconds)))
+        .orderBy(desc(sections.startSeconds))
+        .limit(1);
+      const after = await visibleSections(tx)
+        .where(and(sameVideo, gt(sections.startSeconds, anchor.section.startSeconds)))
+        .orderBy(asc(sections.startSeconds))
+        .limit(1);
+      const [section, ...around] = await withTopics([anchor, ...before, ...after], tx);
+      return {
+        section: section!,
+        previous: before.length ? around[0]! : null,
+        next: after.length ? around.at(-1)! : null,
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 // catalog/stats and catalog/videos -------------------------------------------

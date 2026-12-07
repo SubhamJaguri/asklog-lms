@@ -20,7 +20,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
-import { resetStats } from "../src/catalog/read.js";
+import { getSection, resetStats } from "../src/catalog/read.js";
 import { resetBudgets } from "../src/core/budget.js";
 import { db } from "../src/db/client.js";
 import { sections, videos } from "../src/db/schema.js";
@@ -312,6 +312,23 @@ describe("catalog/section", () => {
     const upper = await ok<SectionOutput>("section", { id: id.toUpperCase() });
     expect(upper.section.id).toBe(id);
     expect(upper.previous?.title).toBe("Installing k3s on an arm64 server");
+  });
+
+  it("reads the section and its neighbours from one snapshot", async () => {
+    const id = await sectionId("Installing k3s on an arm64 server");
+    const hide = (excluded: boolean) => db().update(videos).set({ excluded }).where(eq(videos.externalId, "sample00001"));
+    try {
+      // The video is withdrawn after the section is read, before its neighbours are.
+      const out = await getSection({ id }, async () => {
+        await hide(true);
+      });
+      expect(out.section.id).toBe(id);
+      expect(out.next?.title).toBe("Argo CD sync: pulling the deploy branch");
+      // Read again, the withdrawal shows: the section is gone, not half there.
+      expect(await call("section", { id })).toMatchObject({ status: "error", errorCode: "NOT_FOUND" });
+    } finally {
+      await hide(false);
+    }
   });
 
   it("leaves out sections not approved, as the section itself and as a neighbour", async () => {
