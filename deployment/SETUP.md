@@ -479,7 +479,7 @@ OAuth Apps -> New OAuth App:
 | Homepage URL | `https://learn.asklog.ai` |
 | Authorization callback URL | `https://learn-api.asklog.ai/auth/callback/github` |
 
-Generate a client secret and keep the client ID and secret in 1Password.
+Generate a client secret. The client ID and secret go into 1Password (below).
 
 ### Google OAuth client (off screen)
 
@@ -494,7 +494,7 @@ Google Cloud console -> a project for asklog learn -> Google Auth Platform:
    `https://learn-api.asklog.ai/auth/callback/google`. No JavaScript origins
    are needed: the browser never talks to Google directly.
 
-Keep the client ID and secret in 1Password.
+The client ID and secret go into 1Password (below).
 
 ### Email (off screen)
 
@@ -502,34 +502,58 @@ Sign-in emails go through [Resend](https://resend.com) (free tier: 3,000
 emails a month, 100 a day). Add the domain `learn.asklog.ai`, put the DNS
 records it shows (DKIM `TXT`, the `send` subdomain's `MX` and SPF `TXT`) in
 the DNS provider as **DNS only**, and wait until Resend shows it Verified.
-Then create an API key with **Sending access** for that domain only. Mail is
-sent from `asklog learn <sign-in@learn.asklog.ai>`.
+Then create an API key with **Sending access** for that domain only; it
+goes into 1Password (below). Mail is sent from
+`asklog learn <sign-in@learn.asklog.ai>`.
+
+### The values, in 1Password (off screen)
+
+Everything above goes into one 1Password item, **asklog-learn-sign-in** in
+the Personal vault, with one field per key of the Secret. The field names
+are the keys:
+
+| Field | Value |
+|---|---|
+| `auth-secret` | a generated password: 64 characters, letters and digits |
+| `github-client-id` | the GitHub OAuth app's client ID |
+| `github-client-secret` | its client secret |
+| `google-client-id` | the Google OAuth client's client ID |
+| `google-client-secret` | its client secret |
+| `resend-api-key` | the Resend API key (`re_...`) |
+| `admin-emails` | the addresses whose accounts are admins, comma-separated |
+
+`auth-secret` signs the session cookies; it is kept in 1Password (not only
+in the cluster) so the Secret can be rebuilt without signing everyone out.
+`admin-emails` is in the item only to keep the address out of this public
+repo: the api applies it at every start and when such an account is first
+created, and every other account is a learner.
 
 ### The Secret
 
-On the server. `auth-secret` is generated there; the others are pasted at a
-prompt that does not echo, so they never reach the shell history:
+From a machine with `op` signed in and SSH to the server. `op inject` fills
+the template in memory and kubectl reads it on stdin, so the values never
+reach a command line, the shell history or a file; if any value is missing
+from 1Password, nothing is sent. The same command creates the Secret and,
+after a value changes in 1Password, replaces it:
 
 ```sh
-for key in github-client-id github-client-secret google-client-id google-client-secret resend-api-key admin-emails; do
-  read -rs "?$key: " value; echo
-  args+=(--from-literal="$key=$value")
-done
-kubectl -n asklog-lms create secret generic asklog-lms-auth --save-config \
-  --from-literal=auth-secret="$(openssl rand -hex 32)" "${args[@]}"
-unset key value args
-kubectl -n asklog-lms rollout restart deploy/asklog-lms-api
+values=$(op inject <<'TEMPLATE'
+auth-secret={{ op://Personal/asklog-learn-sign-in/auth-secret }}
+github-client-id={{ op://Personal/asklog-learn-sign-in/github-client-id }}
+github-client-secret={{ op://Personal/asklog-learn-sign-in/github-client-secret }}
+google-client-id={{ op://Personal/asklog-learn-sign-in/google-client-id }}
+google-client-secret={{ op://Personal/asklog-learn-sign-in/google-client-secret }}
+resend-api-key={{ op://Personal/asklog-learn-sign-in/resend-api-key }}
+admin-emails={{ op://Personal/asklog-learn-sign-in/admin-emails }}
+TEMPLATE
+) && printf '%s\n' "$values" | ssh <server> 'export KUBECONFIG=~/.kube/config
+  kubectl -n asklog-lms create secret generic asklog-lms-auth --from-env-file=/dev/stdin --dry-run=client -o yaml |
+    kubectl apply -f - && kubectl -n asklog-lms rollout restart deploy/asklog-lms-api'
+unset values
 ```
 
-`admin-emails` is a comma-separated list of the addresses whose accounts
-are admins (the streamer's); the api applies it at every start and when
-such an account is first created, and every other account is a learner.
-It lives in the Secret only to keep the address out of this public repo.
-
-(That is zsh; in bash use `read -rsp "$key: " value`.) To change one key
-later, `kubectl -n asklog-lms edit secret asklog-lms-auth` takes base64
-values; then restart the api as above. Changing `auth-secret` signs everyone
-out.
+Leave out the lines of a way of signing in that is not set up yet.
+Changing `auth-secret` signs everyone out.
 
 ### Client addresses
 
