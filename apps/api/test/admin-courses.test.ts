@@ -1,11 +1,11 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
 import { db } from "../src/db/client.js";
-import { courseEnrollments, courseModules, courses, lessons, progress, sections, videos } from "../src/db/schema.js";
+import { channels, courseEnrollments, courseModules, courses, lessons, progress, sections, videos } from "../src/db/schema.js";
 import { functions } from "../src/functions/index.js";
 import { useTestDatabase } from "./helpers/database.js";
 
@@ -244,6 +244,28 @@ describe("admin/course-outline", () => {
     expect((await call("admin/course", { courseId: seededCourse })).output.course.lessonCount).toBe(5);
   });
 
+  it("refuses to empty a published course", async () => {
+    expect(await call("admin/course-outline", { courseId: seededCourse, modules: [] })).toMatchObject(refused("CONFLICT"));
+    expect(await call("admin/course-outline", { courseId: seededCourse, modules: [{ title: "Empty", lessons: [] }] })).toMatchObject(
+      refused("CONFLICT"),
+    );
+    expect((await call("admin/course", { courseId: seededCourse })).output.course.lessonCount).toBe(5);
+  });
+
+  it("holds a kept lesson pointed at another source to the published rule", async () => {
+    const id = await draft();
+    await call("admin/course-outline", { courseId: id, modules: [{ title: "A", lessons: [{ kind: "video", videoId: video[POOLING] }] }] });
+    await call("admin/course-publish", { courseId: id, published: true });
+    const lessonId = (await call("admin/course", { courseId: id })).output.modules[0].lessons[0].id;
+    const moved = await call("admin/course-outline", {
+      courseId: id,
+      modules: [{ title: "A", lessons: [{ id: lessonId, kind: "video", videoId: video[WITHDRAWN] }] }],
+    });
+    expect(moved).toMatchObject(refused("CONFLICT"));
+    expect(moved.errorMessage).toContain(WITHDRAWN);
+    await call("admin/course-publish", { courseId: id, published: false });
+  });
+
   it("keeps a learner's progress when lessons move", async () => {
     await db().delete(progress);
     await db().delete(courseEnrollments);
@@ -281,6 +303,33 @@ describe("admin/course-publish and admin/course-delete", () => {
     expect(await call("admin/course", { courseId: id })).toMatchObject(refused("NOT_FOUND"));
   });
 
+  it("waits for a withdrawal of a lesson's video still in progress, then refuses", async () => {
+    const id = await draft();
+    await call("admin/course-outline", { courseId: id, modules: [{ title: "A", lessons: [{ kind: "video", videoId: video[POOLING] }] }] });
+    let answer: Promise<{ status: string; errorCode?: string }> | undefined;
+    let settled = false;
+    try {
+      await db().transaction(async (tx) => {
+        await tx
+          .update(videos)
+          .set({ availability: "unavailable", unavailableReason: "removed", unavailableSince: new Date() })
+          .where(eq(videos.id, video[POOLING]!));
+        answer = call("admin/course-publish", { courseId: id, published: true });
+        void answer.then(() => (settled = true));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        // The publish is blocked on the video's row, not decided from a stale read.
+        expect(settled).toBe(false);
+      });
+      expect(await answer).toMatchObject(refused("CONFLICT"));
+    } finally {
+      await db()
+        .update(videos)
+        .set({ availability: "available", unavailableReason: null, unavailableSince: null })
+        .where(eq(videos.id, video[POOLING]!));
+    }
+    expect((await call("admin/course", { courseId: id })).output.course.status).toBe("draft");
+  });
+
   it("refuses to publish with a lesson that cannot play, naming it", async () => {
     const id = await draft();
     await call("admin/course-outline", { courseId: id, modules: [{ title: "A", lessons: [{ kind: "video", videoId: video[WITHDRAWN] }] }] });
@@ -308,5 +357,32 @@ describe("admin/library", () => {
     expect((await call("admin/library", { kind: "videos", query: "%" })).output.videos).toEqual([]);
     const page = await call("admin/library", { kind: "videos", limit: 1 });
     expect(page.output.page).toEqual({ limit: 1, offset: 0, hasMore: true });
+  });
+});
+
+describe("admin/library paging", () => {
+  it("offers a next page only while its offset is one the caller may ask for", async () => {
+    const [channel] = await db().select({ id: channels.id }).from(channels);
+    await db()
+      .insert(videos)
+      .values(
+        Array.from({ length: 1001 }, (_, i) => ({
+          channelId: channel!.id,
+          externalId: `bulk${String(i).padStart(7, "0")}`,
+          title: `Bulk ${i}`,
+          privacyStatus: "public" as const,
+          embeddable: true,
+          availability: "available" as const,
+          durationSeconds: 60,
+        })),
+      );
+    try {
+      // More than 1,000 videos: rows remain after offset 999 either way; the cap (1,000) decides.
+      expect((await call("admin/library", { kind: "videos", limit: 1, offset: 999 })).output.page.hasMore).toBe(true);
+      expect((await call("admin/library", { kind: "videos", limit: 2, offset: 999 })).output.page.hasMore).toBe(false);
+      expect(await call("admin/library", { kind: "videos", limit: 1, offset: 1001 })).toMatchObject(refused("INVALID_INPUT"));
+    } finally {
+      await db().delete(videos).where(like(videos.externalId, "bulk%"));
+    }
   });
 });
