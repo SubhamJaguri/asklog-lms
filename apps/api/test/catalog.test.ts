@@ -9,6 +9,7 @@ import type {
   CoursesOutput,
   Envelope,
   SearchOutput,
+  SectionOutput,
   StatsOutput,
   TopicOutput,
   TopicsOutput,
@@ -284,6 +285,46 @@ describe("catalog/video", () => {
   });
 });
 
+describe("catalog/section", () => {
+  async function sectionId(title: string): Promise<string> {
+    const [row] = await db().select({ id: sections.id }).from(sections).where(eq(sections.title, title));
+    return row!.id;
+  }
+
+  it("answers a section with its video, topics and the sections around it in its stream", async () => {
+    const install = await ok<SectionOutput>("section", { id: await sectionId("Installing k3s on an arm64 server") });
+    expect(install.section).toMatchObject({
+      title: "Installing k3s on an arm64 server",
+      startSeconds: 15 * 60,
+      endSeconds: 32 * 60,
+      video: { externalId: "sample00001", durationSeconds: 4 * 3600 + 12 * 60 + 5 },
+      topics: [{ slug: "k3s" }, { slug: "kubernetes" }],
+    });
+    expect(install.previous).toBeNull();
+    expect(install.next).toMatchObject({ title: "Argo CD sync: pulling the deploy branch", topics: [{ slug: "argo-cd" }, { slug: "kubernetes" }] });
+
+    const argo = await ok<SectionOutput>("section", { id: await sectionId("Argo CD sync: pulling the deploy branch") });
+    expect(argo.previous?.title).toBe("Installing k3s on an arm64 server");
+    expect(argo.next).toBeNull();
+  });
+
+  it("leaves out sections not approved, as the section itself and as a neighbour", async () => {
+    const clients = await ok<SectionOutput>("section", { id: await sectionId('"Too many clients" under a load test') });
+    // The stream's other section is only proposed.
+    expect(clients.next).toBeNull();
+    const proposed = await sectionId("Letting Claude and Codex review each other");
+    expect(await call("section", { id: proposed })).toMatchObject({ status: "error", errorCode: "NOT_FOUND" });
+  });
+
+  it("refuses an id that is not one, and says NOT_FOUND for one that does not exist", async () => {
+    expect(await call("section", { id: "install-k3s" })).toMatchObject({ status: "error", errorCode: "INVALID_INPUT" });
+    expect(await call("section", { id: "00000000-0000-4000-8000-000000000000" })).toMatchObject({
+      status: "error",
+      errorCode: "NOT_FOUND",
+    });
+  });
+});
+
 describe("a video viewers may not see", () => {
   const hidden = "sample00001";
   const states = {
@@ -313,6 +354,7 @@ describe("a video viewers may not see", () => {
   for (const [state, change] of Object.entries(states)) {
     it(`leaves no trace of an ${state} video on any path`, async () => {
       const [video] = await db().select({ id: videos.id }).from(videos).where(eq(videos.externalId, hidden));
+      const [section] = await db().select({ id: sections.id }).from(sections).where(eq(sections.videoId, video!.id));
       // Visible first, so each path below is known to reach it.
       expect(await raw("search", { query: "argo or k3s" })).toContain(hidden);
 
@@ -325,6 +367,7 @@ describe("a video viewers may not see", () => {
         courses: await raw("courses", {}),
         course: await raw("course", { slug: "ship-to-k3s" }),
         video: await raw("video", { id: video!.id }),
+        section: await raw("section", { id: section!.id }),
         videos: await raw("videos", {}),
         "videos live": await raw("videos", { kind: "live" }),
       };
@@ -334,6 +377,7 @@ describe("a video viewers may not see", () => {
         expect(text, path).not.toContain("Deploying a Next.js app to k3s with Argo CD");
       }
       expect(JSON.parse(answers.video)).toMatchObject({ status: "error", errorCode: "NOT_FOUND" });
+      expect(JSON.parse(answers.section)).toMatchObject({ status: "error", errorCode: "NOT_FOUND" });
 
       await db().update(videos).set(visibleAgain).where(eq(videos.externalId, hidden));
     });

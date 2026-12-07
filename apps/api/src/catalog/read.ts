@@ -17,6 +17,7 @@ import type {
   LessonUnavailableReason,
   MatchPart,
   SearchOutput,
+  SectionOutput,
   SectionSummary,
   TopicOutput,
   TopicRef,
@@ -509,6 +510,30 @@ export async function getVideo(input: { id: string }): Promise<VideoOutput> {
     video: { ...toVideo(summary), description, chapters },
     sections: await withTopics(rows),
   };
+}
+
+// catalog/section -------------------------------------------------------------
+
+/**
+ * A section for the player, with the sections around it in its stream. A
+ * section that is not approved, or whose video does not show, is NOT_FOUND,
+ * as if it did not exist.
+ */
+export async function getSection(input: { id: string }): Promise<SectionOutput> {
+  const [found] = await db()
+    .select({ videoId: sections.videoId })
+    .from(sections)
+    .innerJoin(videos, eq(videos.id, sections.videoId))
+    .where(and(eq(sections.id, input.id), sectionVisible));
+  if (!found) throw new ApiError("No such section.", "NOT_FOUND");
+  const rows = await visibleSections()
+    .where(and(eq(sections.videoId, found.videoId), sectionVisible))
+    .orderBy(asc(sections.startSeconds), asc(sections.id));
+  const index = rows.findIndex((r) => r.section.id === input.id);
+  // Topics for the section and its neighbours only.
+  const around = await withTopics(rows.slice(Math.max(0, index - 1), index + 2));
+  const at = index === 0 ? 0 : 1;
+  return { section: around[at]!, previous: around[at - 1] ?? null, next: around[at + 1] ?? null };
 }
 
 // catalog/stats and catalog/videos -------------------------------------------
