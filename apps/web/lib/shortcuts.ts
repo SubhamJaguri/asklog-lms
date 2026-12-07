@@ -14,7 +14,11 @@ type Target = () => HTMLInputElement | null;
 const targets: Target[] = [];
 const listeners = new Set<() => void>();
 
+/** The choice made on this page, which wins over storage that may be blocked. */
+let chosen: boolean | null = null;
+
 export function shortcutEnabled(): boolean {
+  if (chosen !== null) return chosen;
   try {
     return localStorage.getItem(SHORTCUT_KEY) !== "off";
   } catch {
@@ -23,17 +27,15 @@ export function shortcutEnabled(): boolean {
 }
 
 export function setShortcutEnabled(on: boolean): void {
+  chosen = on;
   try {
     if (on) localStorage.removeItem(SHORTCUT_KEY);
     else localStorage.setItem(SHORTCUT_KEY, "off");
   } catch {
     // Storage can be blocked; the choice then lasts for this page.
-    disabledHere = !on;
   }
   listeners.forEach((notify) => notify());
 }
-
-let disabledHere = false;
 
 /** Called when the setting changes; returns the unsubscribe. */
 export function onShortcutChange(notify: () => void): () => void {
@@ -48,7 +50,7 @@ function typingIn(el: EventTarget | null): boolean {
 
 function onKey(e: KeyboardEvent) {
   if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-  if (typingIn(e.target) || disabledHere || !shortcutEnabled()) return;
+  if (typingIn(e.target) || !shortcutEnabled()) return;
   for (let i = targets.length - 1; i >= 0; i--) {
     const input = targets[i]?.();
     // Skips a field that is not displayed, such as the phone-only one.

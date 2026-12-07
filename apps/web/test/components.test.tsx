@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/Progress";
 import { SegmentRibbon, SpanRibbon } from "@/components/ui/Ribbon";
 import { SearchField } from "@/components/ui/SearchField";
 import { streamName } from "@/components/ui/SectionCard";
-import { setShortcutEnabled } from "@/lib/shortcuts";
+import { setShortcutEnabled, shortcutEnabled } from "@/lib/shortcuts";
 import { router } from "./helpers/navigation";
 
 const push = router.push;
@@ -135,6 +135,27 @@ describe("SearchField", () => {
     await userEvent.keyboard("/");
     expect(document.activeElement).toBe(document.body);
     setShortcutEnabled(true);
+  });
+
+  it("turns the shortcut off and on again with storage blocked", async () => {
+    const blocked = () => {
+      throw new DOMException("denied", "SecurityError");
+    };
+    const spies = [
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked),
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked),
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(blocked),
+    ];
+    render(<SearchField shortcut />);
+    setShortcutEnabled(false);
+    expect(shortcutEnabled()).toBe(false);
+    await userEvent.keyboard("/");
+    expect(document.activeElement).toBe(document.body);
+    setShortcutEnabled(true);
+    expect(shortcutEnabled()).toBe(true);
+    await userEvent.keyboard("/");
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+    spies.forEach((s) => s.mockRestore());
   });
 });
 

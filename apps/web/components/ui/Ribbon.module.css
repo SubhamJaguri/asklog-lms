@@ -51,7 +51,7 @@
 
 /*
  * A long stream on a narrow screen scrolls inside the ribbon instead of
- * widening the page; every segment keeps at least a 24 x 44 px target.
+ * widening the page; every segment keeps a 44 x 44 px target.
  */
 .segments {
   display: flex;
@@ -63,7 +63,7 @@
 
 .segment {
   position: relative;
-  min-width: 24px;
+  min-width: 44px;
 }
 
 .hitbox {
