@@ -9,6 +9,7 @@ import type { AdminTopic, AdminTopicSection, AdminTopicsOutput, AdminTopicsQuery
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { ApiError } from "../../core/errors.js";
 import type { Db } from "../../db/client.js";
+import { violatesUnique } from "../../db/errors.js";
 import { sections, sectionTopics, topics, videos } from "../../db/schema.js";
 
 const LIVE_NAME_INDEX = "topics_live_name_idx";
@@ -60,7 +61,7 @@ export async function updateTopic(
     });
   } catch (error) {
     // Covers a rename and a rejected topic approved again under a name taken since.
-    if (violates(error, LIVE_NAME_INDEX)) {
+    if (violatesUnique(error, LIVE_NAME_INDEX)) {
       throw new ApiError("Another topic that is not rejected already has this name.", "CONFLICT");
     }
     throw error;
@@ -140,13 +141,4 @@ async function sectionLinks(
     .where(and(inArray(sectionTopics.topicId, topicIds), sectionId ? eq(sectionTopics.sectionId, sectionId) : undefined))
     .orderBy(sql`${videos.publishedAt} asc nulls last`, asc(videos.id), asc(sections.startSeconds));
   return rows.map(({ topicId, ...section }) => ({ topicId, section }));
-}
-
-/** Whether a query failed on the named unique index or constraint. */
-function violates(error: unknown, constraint: string): boolean {
-  for (let e: unknown = error; e instanceof Error; e = e.cause) {
-    const pg = e as { code?: string; constraint_name?: string };
-    if (pg.code === "23505" && pg.constraint_name === constraint) return true;
-  }
-  return false;
 }
