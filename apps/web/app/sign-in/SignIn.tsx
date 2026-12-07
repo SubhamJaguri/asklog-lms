@@ -1,0 +1,296 @@
+"use client";
+
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { Logo } from "@/components/ui/Logo";
+import { SegmentRibbon, type RibbonSegment } from "@/components/ui/Ribbon";
+import { VideoThumb } from "@/components/ui/VideoThumb";
+import { authClient, safeNext, useSession, type SignInIntent } from "@/lib/auth";
+import styles from "./SignIn.module.css";
+
+type Provider = "github" | "google";
+type Pending = Provider | "email" | null;
+
+const COPY: Record<SignInIntent | "default", { title: string; back: string }> = {
+  "start-course": { title: "Sign in to start the course", back: "You come back to where you pressed Start course." },
+  "mark-done": { title: "Sign in to save your progress", back: "You come back to the lesson you marked done." },
+  default: { title: "Sign in to asklog learn", back: "You come back to the page you were on." },
+};
+
+/** Why the api sent the learner back here, in words (better-auth's error codes). */
+export function describeError(code: string): string {
+  switch (code.toUpperCase()) {
+    case "INVALID_TOKEN":
+    case "EXPIRED_TOKEN":
+    case "ATTEMPTS_EXCEEDED":
+      return "That sign-in link has expired or was already used. Send yourself a new one.";
+    case "ACCESS_DENIED":
+      return "Sign-in was cancelled. Pick a way to sign in when you are ready.";
+    case "EMAIL_NOT_FOUND":
+      return "That account did not share an email address. Try another way to sign in.";
+    case "PROVIDER_NOT_FOUND":
+    case "OAUTH_PROVIDER_NOT_FOUND":
+      return "That way of signing in is not available right now. Try another.";
+    case "EMAIL_NOT_VERIFIED":
+      return "That account's email address is not verified there. Verify it with them, or sign in with an emailed link.";
+    case "ACCOUNT_NOT_LINKED":
+      return "This email address already has an account here, and that account has not verified it there. Sign in with an emailed link instead.";
+    default:
+      return "Sign-in did not finish. Try again.";
+  }
+}
+
+/** A request that never got an answer: the connection dropped or the api is unreachable. */
+const NO_ANSWER = { status: 0 };
+
+/** What went wrong with a request to the api, in words. */
+function describeFailure(error: { status: number; message?: string }): string {
+  if (error.status === 429) return "Too many sign-in attempts. Wait a few minutes and try again.";
+  if (error.status === 503) return "Sign-in is not available right now. Try again later.";
+  if (error.status === 404) return "That way of signing in is not available right now. Try another.";
+  if (error.status === 0) return "Could not reach asklog learn. Check your connection and try again.";
+  return error.message || "Something went wrong. Try again.";
+}
+
+export function SignIn() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const signedIn = useSession().status === "signed-in";
+  const next = safeNext(params.get("next"));
+  const intent = params.get("intent");
+  const copy = COPY[intent === "start-course" || intent === "mark-done" ? intent : "default"];
+
+  const [pending, setPending] = useState<Pending>(null);
+  const [failure, setFailure] = useState<string | null>(() => {
+    const code = params.get("error");
+    return code ? describeError(code) : null;
+  });
+  const [email, setEmail] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+
+  // The button that had focus goes away when the form and the confirmation
+  // swap, so focus follows: to the confirmation's heading, or back to the field.
+  const sentHeading = useRef<HTMLHeadingElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const swapped = useRef(false);
+  // Counts email requests; "Use a different email" moves it on, so a send
+  // still in flight from before cannot bring the old confirmation back.
+  const request = useRef(0);
+  useEffect(() => {
+    if (!swapped.current) return;
+    (sentTo ? sentHeading : emailInput).current?.focus();
+  }, [sentTo]);
+
+  // Signed in already, or just now in another tab: carry on.
+  useEffect(() => {
+    if (signedIn) router.replace(next);
+  }, [signedIn, router, next]);
+
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const returnTo = origin + next;
+  // Back here, with the same destination, if the provider or link fails.
+  const errorTo = `${origin}/sign-in?${new URLSearchParams({ next, ...(intent && { intent }) })}`;
+
+  async function withProvider(provider: Provider) {
+    setFailure(null);
+    setPending(provider);
+    // On success the browser leaves for GitHub or Google; only a failure returns.
+    const { error } = await authClient.signIn
+      .social({ provider, callbackURL: returnTo, errorCallbackURL: errorTo })
+      .catch(() => ({ error: NO_ANSWER }));
+    if (error) {
+      setFailure(describeFailure(error));
+      setPending(null);
+    }
+  }
+
+  async function sendLink(event?: FormEvent) {
+    event?.preventDefault();
+    const address = email.trim();
+    setFailure(null);
+    setPending("email");
+    const sent = ++request.current;
+    const { error } = await authClient.signIn
+      .magicLink({ email: address, callbackURL: returnTo, errorCallbackURL: errorTo })
+      .catch(() => ({ error: NO_ANSWER }));
+    if (sent !== request.current) return;
+    setPending(null);
+    if (error) {
+      setFailure(describeFailure(error));
+      return;
+    }
+    swapped.current = true;
+    setSentTo(address);
+  }
+
+  return (
+    <main className={styles.page}>
+      <section className={styles.story} data-theme="dark" aria-label="About asklog learn">
+        <Logo />
+        <div className={styles.pitch}>
+          <h1 className={`t-display ${styles.headline}`}>
+            Hours of live coding.
+            <br />
+            The minute you need.
+          </h1>
+          <p className={styles.lede}>
+            Search Subham&apos;s live streams by topic and jump straight to the part where it is built, broken and
+            fixed. Follow a course and your place is saved across every stream it draws from.
+          </p>
+          <Example />
+        </div>
+        <p className={`t-mono ${styles.domain}`}>learn.asklog.ai</p>
+      </section>
+
+      <section className={styles.panel}>
+        <div className={styles.form}>
+          {sentTo ? (
+            <div role="status">
+              <span className={styles.sentIcon} aria-hidden="true">
+                <Icon name="mail" size={22} />
+              </span>
+              <h2 ref={sentHeading} tabIndex={-1} className={`t-h2 ${styles.title}`}>
+                Check your email
+              </h2>
+              <p className={styles.intro}>
+                We sent a sign-in link to <strong className={styles.address}>{sentTo}</strong>. It works once and
+                expires in 15 minutes. You can close this tab; the link opens asklog learn where you left off.
+              </p>
+              {failure && (
+                <p className={styles.failure} role="alert">
+                  <Icon name="alert" size={18} />
+                  {failure}
+                </p>
+              )}
+              <div className={styles.sentActions}>
+                <Button variant="soft" block onClick={() => sendLink()} disabled={pending !== null}>
+                  {pending === "email" ? "Sending…" : "Send it again"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  block
+                  onClick={() => {
+                    request.current++;
+                    swapped.current = true;
+                    setPending(null);
+                    setSentTo(null);
+                    setFailure(null);
+                  }}
+                >
+                  Use a different email
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <h2 className={`t-h2 ${styles.title}`}>{copy.title}</h2>
+              <p className={styles.intro}>
+                Free. Search and every section stay open without an account; signing in only saves course
+                progress. {copy.back}
+              </p>
+
+              {failure && (
+                <p className={styles.failure} role="alert">
+                  <Icon name="alert" size={18} />
+                  {failure}
+                </p>
+              )}
+
+              <div className={styles.providers}>
+                <Button
+                  variant="ink"
+                  icon="github"
+                  block
+                  disabled={pending !== null}
+                  onClick={() => withProvider("github")}
+                >
+                  {pending === "github" ? "Opening GitHub…" : "Continue with GitHub"}
+                </Button>
+                <Button
+                  variant="outline"
+                  icon="google"
+                  block
+                  disabled={pending !== null}
+                  onClick={() => withProvider("google")}
+                >
+                  {pending === "google" ? "Opening Google…" : "Continue with Google"}
+                </Button>
+              </div>
+
+              <div className={styles.or}>
+                <span>or</span>
+              </div>
+
+              <form onSubmit={sendLink} className={styles.emailForm}>
+                <label htmlFor="sign-in-email" className={styles.label}>
+                  Email
+                </label>
+                <input
+                  ref={emailInput}
+                  id="sign-in-email"
+                  className={styles.input}
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="you@example.com"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+                <Button type="submit" variant="soft" block disabled={pending !== null}>
+                  {pending === "email" ? "Sending…" : "Email me a sign-in link"}
+                </Button>
+              </form>
+
+              <p className={styles.fine}>
+                Videos play from YouTube, so YouTube&apos;s own terms apply to playback.
+              </p>
+            </>
+          )}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+// The stream and section the design shows: one bright span on a whole stream.
+const EXAMPLE = {
+  youtubeId: "pBhwsd6CHpM",
+  title: "Vibe coding an app like a senior engineer",
+  meta: "GPT Astra + Opus 5.5 · 23 Oct 2026 · 8:21:23",
+  duration: 30083,
+  section: { start: 8070, end: 8590, title: "Why serverless runs Postgres out of connections" },
+};
+
+const EXAMPLE_CUTS = [0, 1950, 3700, 5480, 6900, 8070, 8590, 10900, 14200, 18300, 24100, 30083];
+
+const EXAMPLE_SEGMENTS: RibbonSegment[] = EXAMPLE_CUTS.slice(0, -1).map((start, i) => ({
+  id: String(i),
+  start,
+  end: EXAMPLE_CUTS[i + 1] ?? EXAMPLE.duration,
+  title: start === EXAMPLE.section.start ? EXAMPLE.section.title : `Section ${i + 1}`,
+  state: start === EXAMPLE.section.start ? "now" : "unwatched",
+}));
+
+/** A result as the product shows it: the section's span on its stream's ribbon. */
+function Example() {
+  return (
+    <figure className={styles.example}>
+      <div className={styles.exampleHead}>
+        <VideoThumb youtubeId={EXAMPLE.youtubeId} size="md" className={styles.exampleThumb} />
+        <figcaption>
+          <p className={`t-mono ${styles.exampleTitle}`}>{EXAMPLE.title}</p>
+          <p className={`t-mono ${styles.exampleMeta}`}>{EXAMPLE.meta}</p>
+        </figcaption>
+      </div>
+      <SegmentRibbon duration={EXAMPLE.duration} segments={EXAMPLE_SEGMENTS} />
+      <p className={styles.exampleSection}>
+        <span className={`t-mono ${styles.examplePill}`}>2:14:30</span>
+        {EXAMPLE.section.title}
+      </p>
+    </figure>
+  );
+}
