@@ -24,7 +24,8 @@
     "@asklog-lms/contracts": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "express": "^5.2.1",
-    "postgres": "^3.4.10"
+    "postgres": "^3.4.10",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
