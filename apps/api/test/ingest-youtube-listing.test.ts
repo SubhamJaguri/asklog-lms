@@ -104,6 +104,15 @@ describe("an unrecognized listing is unknown, never empty", () => {
     await expect(channelListing(CHANNEL, { fetch })).rejects.toThrow("streams, page 1: not a video grid");
   });
 
+  it("refuses the tab selected without content, and a page with no tab selected", async () => {
+    const empty = page("streams", []).replace(/,"content":\{"richGridRenderer":\{"contents":\[\]\}\}/, "");
+    expect(empty).not.toContain("richGridRenderer");
+    await expect(channelListing(CHANNEL, { fetch: serving({ streams: empty }).fetch })).rejects.toThrow("streams: the tab has no content");
+
+    const none = page("streams", []).replaceAll('"selected":true', '"selected":false');
+    await expect(channelListing(CHANNEL, { fetch: serving({ streams: none }).fetch })).rejects.toThrow("streams: no tab is selected");
+  });
+
   it("refuses an item of an unknown kind", async () => {
     const { fetch } = serving({ streams: page("streams", [lockup("live0000001"), { richItemRenderer: { content: { shortsLockupViewModel: {} } } }]) });
 

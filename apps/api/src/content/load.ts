@@ -106,6 +106,8 @@ export interface TopicRef {
   slug: string;
   name: string;
   description: string | null;
+  /** Named by its slug: the topic with that slug, and no other. */
+  bySlug: boolean;
 }
 
 /**
@@ -114,11 +116,11 @@ export interface TopicRef {
  * "CI CD"; the streamer can rename it); anything else is a name.
  */
 export function topicRef(token: string, catalog?: TopicCatalog): TopicRef {
-  const entry = catalog?.topics[token];
-  if (typeof entry === "string") return { slug: token, name: nameFromSlug(token), description: entry };
-  if (entry) return { slug: token, name: entry.name, description: entry.description };
-  if (TOPIC_SLUG.test(token)) return { slug: token, name: nameFromSlug(token), description: null };
-  return { slug: slugify(token), name: token, description: null };
+  const entry = catalog && Object.hasOwn(catalog.topics, token) ? catalog.topics[token] : undefined;
+  if (typeof entry === "string") return { slug: token, name: nameFromSlug(token), description: entry, bySlug: true };
+  if (entry) return { slug: token, name: entry.name, description: entry.description, bySlug: true };
+  if (TOPIC_SLUG.test(token)) return { slug: token, name: nameFromSlug(token), description: null, bySlug: true };
+  return { slug: slugify(token), name: token, description: null, bySlug: false };
 }
 
 /** Words that read as initials or a brand's own casing. */
@@ -319,17 +321,26 @@ async function videoSections(
 }
 
 /**
- * The ids of these topics, matched by slug or by name ignoring case, adding
- * or approving them; a topic the streamer rejected is left out.
+ * The ids of these topics, adding or approving them; a topic the streamer
+ * rejected is left out. A slug is authoritative: the topic with that slug
+ * is the one, and when it is rejected nothing else stands in for it. Only
+ * without such a topic is one of the same name (ignoring case) used, as
+ * names are unique among live topics.
  */
 async function topicsNamed(tx: Tx, refs: TopicRef[], counts: LoadCounts, now: Date): Promise<string[]> {
   const ids = new Set<string>();
   // Names differing only in case are one topic.
   for (const ref of new Map(refs.map((ref) => [ref.name.toLowerCase(), ref])).values()) {
-    const matches = await tx
-      .select({ id: topics.id, status: topics.status })
-      .from(topics)
-      .where(or(eq(topics.slug, ref.slug), sql`lower(${topics.name}) = lower(${ref.name})`));
+    const bySlug = ref.bySlug
+      ? await tx.select({ id: topics.id, status: topics.status }).from(topics).where(eq(topics.slug, ref.slug))
+      : [];
+    const matches =
+      bySlug.length > 0
+        ? bySlug
+        : await tx
+            .select({ id: topics.id, status: topics.status })
+            .from(topics)
+            .where(sql`lower(${topics.name}) = lower(${ref.name})`);
     const live = matches.find((topic) => topic.status !== "rejected");
     if (live) {
       if (live.status === "proposed") {
@@ -343,7 +354,8 @@ async function topicsNamed(tx: Tx, refs: TopicRef[], counts: LoadCounts, now: Da
     const [row] = await tx
       .insert(topics)
       .values({
-        slug: await freeSlug(tx, ref.slug),
+        // A slug the content gives is free here (no topic has it); a slug made from a name may not be.
+        slug: ref.bySlug ? ref.slug : await freeSlug(tx, ref.slug),
         name: ref.name,
         description: ref.description,
         status: "approved",

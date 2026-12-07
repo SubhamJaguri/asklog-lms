@@ -290,6 +290,24 @@ describe("loadStreamContent", () => {
     expect(await sectionRows("aaaaaaaaab9")).toEqual([]);
   });
 
+  it("takes a topic by its slug when the content gives one, and never stands in for a rejected one", async () => {
+    await db().insert(topics).values([
+      // Named differently from the slug's words: the slug still finds it.
+      { slug: "argo-z", name: "Argo Workflows", status: "approved" },
+      // Rejected by slug; a live topic of the same name must not stand in.
+      { slug: "kube-z", name: "Old Kube Z", status: "rejected" },
+      { slug: "kube-z-other", name: "Kube Z", status: "approved" },
+    ]);
+    const content = stream("aaaaaaaaac1");
+    content.sections = [{ ...content.sections[0]!, topics: ["argo-z", "kube-z"] }];
+
+    const counts = await load(content);
+
+    expect(counts).toMatchObject({ topicsAdded: 0, topicTagsAdded: 1 });
+    const [row] = await sectionRows("aaaaaaaaac1");
+    expect(await tagsOf(row!.id)).toEqual([{ name: "Argo Workflows", status: "approved" }]);
+  });
+
   it("tags a topic once when the content names it in different cases", async () => {
     const content = stream("aaaaaaaaab6");
     content.sections = [{ ...content.sections[0]!, topics: ["Sample Topic", "sample topic", "SAMPLE TOPIC"] }];
@@ -442,15 +460,16 @@ describe("load-content", () => {
     ]);
   });
 
-  it("refuses a topic slug missing from the catalog", async () => {
+  it("refuses a topic slug missing from the catalog, inherited names included", async () => {
     const content = stream("bbbbbbbbbb2");
-    content.sections = [{ ...content.sections[0]!, topics: ["not-listed"] }];
+    content.sections = [{ ...content.sections[0]!, topics: ["not-listed", "constructor"] }];
     await save(content);
     await write("topics.json", { topics: { "ci-cd": "Pipelines" } });
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
     expect(await main([folder, "--check"], deps)).toBe(1);
     expect(String(error.mock.calls[0]?.[0])).toContain("bbbbbbbbbb2.json: sections.0.topics.0: not in topics.json");
+    expect(String(error.mock.calls[0]?.[0])).toContain("bbbbbbbbbb2.json: sections.0.topics.1: not in topics.json");
   });
 
   it("needs the channel from the environment to load", async () => {

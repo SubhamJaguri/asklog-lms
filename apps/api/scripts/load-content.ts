@@ -95,7 +95,7 @@ export async function main(argv: string[], deps: LoadContentDeps = {}): Promise<
     if (`${content.video.externalId}.json` !== name) problems.push(`${name}: video.externalId: not the file's name`);
     content.sections.forEach((section, i) =>
       section.topics.forEach((token, j) => {
-        if (catalog && TOPIC_SLUG.test(token) && !(token in catalog.topics)) {
+        if (catalog && TOPIC_SLUG.test(token) && !Object.hasOwn(catalog.topics, token)) {
           problems.push(`${name}: sections.${i}.topics.${j}: not in ${CATALOG_FILE}`);
         }
       }),
