@@ -28,9 +28,10 @@ deployment/
    the apps, their dependencies or `deployment/` (other than its Markdown). It
    builds both images on GitHub's arm64 runners and pushes them to
    `ghcr.io/asklog/asklog-lms-{api,web}:sha-<commit>`.
-3. Its promote job waits for a maintainer to approve the deploy (the
-   `production` environment's required reviewer), then runs `promote.sh`,
-   which commits to the `deploy` branch:
+3. Its promote job runs right after, with no manual approval (`main` only
+   takes reviewed pull requests, and forks never reach the `production`
+   environment or its key). It runs `promote.sh`, which commits to the
+   `deploy` branch:
    `base/` (a copy of `deployment/kubernetes/` from that main commit) and a
    `kustomization.yaml` pinning each image to its digest.
 4. Argo CD on the server watches `deploy` and applies it. The repo is public,
@@ -55,8 +56,7 @@ Whatever lands on `deploy` goes live, so two rulesets guard it:
   merge a pull request into it, admins included, except deploy keys. The
   only deploy key with write access belongs to the Deploy workflow: its
   private half is the `DEPLOY_BRANCH_KEY` secret of the `production`
-  environment, which only jobs on `main` can use, after a maintainer
-  approves them. The key lives in an ssh-agent for the length of the
+  environment, which only jobs on `main` can use. The key lives in an ssh-agent for the length of the
   promote step only and never touches the runner's disk.
 
 Every other branch and every tag has its own ruleset that only admins
@@ -73,8 +73,7 @@ in the `production` environment, then delete the old deploy key.
    start: Actions -> Deploy -> Disable workflow (`gh workflow disable
    deploy.yml`). Disabling does not stop runs that already exist, so then
    drain them: cancel every queued or running Deploy run (`gh run cancel
-   <id>`); a run waiting for approval is rejected instead (Review
-   deployments -> Reject). Check the queue is empty before going on:
+   <id>`). Check the queue is empty before going on:
 
    ```sh
    gh run list -w deploy.yml --json databaseId,status \
@@ -83,8 +82,8 @@ in the `production` environment, then delete the old deploy key.
 2. **Revert on `main`.** Open and merge a pull request that reverts the bad
    change.
 3. **Deploy the fix.** Enable the workflow again (`gh workflow enable
-   deploy.yml`), start it by hand (`gh workflow run deploy.yml`) and approve
-   it. It promotes `main`'s tip, now without the bad change.
+   deploy.yml`) and start it by hand (`gh workflow run deploy.yml`). It
+   promotes `main`'s tip, now without the bad change.
 
 **Emergency, when the cluster cannot wait for step 2:** once step 1 shows an
 empty queue, the repository owner adds themselves to the bypass list of

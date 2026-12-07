@@ -105,9 +105,10 @@ jobs:
     needs: [source, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The `production` environment only runs on main, waits for a maintainer
-    # to approve each deploy, and holds the one key that may write `deploy`
-    # (its ruleset blocks everyone else, including this job's GITHUB_TOKEN).
+    # The `production` environment only runs on main and holds the one key
+    # that may write `deploy` (its ruleset blocks everyone else, including
+    # this job's GITHUB_TOKEN). It has no required reviewers: what reaches
+    # main has already been reviewed, so a merge deploys by itself.
     # deployment/README.md, "Who can write deploy".
     environment:
       name: production
