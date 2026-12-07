@@ -10,7 +10,8 @@ import { signInHref } from "@/lib/auth";
 import { lessonsOf } from "@/lib/course";
 import { courseHref, lessonHref } from "@/lib/links";
 import type { Lesson, Section } from "@/lib/types";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad, type Loaded } from "@/lib/useLoad";
+import { useViewer } from "@/lib/viewer";
 import styles from "@/components/player/Player.module.css";
 
 type LearnData =
@@ -39,11 +40,11 @@ async function around(section: Section | null) {
 }
 
 /** A course lesson: needs a signed-in learner, as progress belongs to an account. */
-async function loadLesson(slug: string, lessonId: string, startAt?: number): Promise<LearnData> {
-  const [course, viewer] = await Promise.all([api.course(slug), api.viewer()]);
+async function loadLesson(slug: string, lessonId: string, signedIn: boolean, startAt?: number): Promise<LearnData> {
+  const course = await api.course(slug);
   const lesson = course && lessonsOf(course).find((entry) => entry.lesson.id === lessonId)?.lesson;
   if (!course || !lesson) return { status: "missing" };
-  if (!viewer) return { status: "signed-out", slug, lessonId };
+  if (!signedIn) return { status: "signed-out", slug, lessonId };
   const [progress, section] = await Promise.all([
     api.courseProgress(slug),
     lesson.kind === "section" ? api.section(lesson.section.id) : null,
@@ -81,15 +82,34 @@ export function Learn() {
   const sectionId = params.get("section");
   const t = Number(params.get("t") ?? Number.NaN);
   const startAt = Number.isFinite(t) && t >= 0 ? t : undefined;
-  const state = useLoad<LearnData>(
-    () =>
-      slug && lessonId
-        ? loadLesson(slug, lessonId, startAt)
-        : sectionId
-          ? loadSection(sectionId, startAt)
-          : Promise.resolve({ status: "missing" }),
-    [slug, lessonId, sectionId, startAt],
+  // A course lesson follows the live session: signing out (or in as someone
+  // else) loads it again, and an answer for an earlier session never shows.
+  const session = useViewer();
+  const lessonMode = Boolean(slug && lessonId);
+  const viewerId = session.status === "signed-in" ? session.viewer.id : null;
+  const waiting = lessonMode && (session.status === "loading" || session.status === "unknown");
+  const loaded = useLoad(
+    async () => ({
+      viewerId,
+      // Nothing to load for a course lesson until the session is known.
+      data: waiting
+        ? null
+        : await (slug && lessonId
+            ? loadLesson(slug, lessonId, viewerId !== null, startAt)
+            : sectionId
+              ? loadSection(sectionId, startAt)
+              : Promise.resolve<LearnData>({ status: "missing" })),
+    }),
+    [slug, lessonId, sectionId, startAt, viewerId, waiting],
   );
+  const state: Loaded<LearnData> & { retry: () => void } =
+    session.status === "unknown" && lessonMode
+      ? { status: "error", error: null, retry: session.retry }
+      : loaded.status === "error"
+        ? loaded
+        : loaded.status === "ready" && loaded.data.data && loaded.data.viewerId === viewerId
+          ? { status: "ready", data: loaded.data.data, retry: loaded.retry }
+          : { status: "loading", retry: loaded.retry };
   // Progress as the learner changes it here, over what the page loaded.
   const [changed, setChanged] = useState<PlayerData["course"]>();
   const data = state.status === "ready" && state.data.status === "ready" ? state.data.data : undefined;
