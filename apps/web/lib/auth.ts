@@ -1,10 +1,6 @@
 import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
-
-/** The api, which owns sign-in. Set NEXT_PUBLIC_API_URL to point a build elsewhere. */
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ??
-  (process.env.NODE_ENV === "production" ? "https://learn-api.asklog.ai" : "http://localhost:5021");
+import { API_URL } from "./site";
 
 // The session is an HttpOnly cookie on the api's host; the browser sends it
 // because the site and the api are the same site and every call includes

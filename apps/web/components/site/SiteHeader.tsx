@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { AccountMenu } from "@/components/auth/AccountMenu";
 import { Logo } from "@/components/ui/Logo";
 import { SearchField } from "@/components/ui/SearchField";
+import { SAMPLE_DATA } from "@/lib/site";
 import styles from "./SiteHeader.module.css";
 
 const NAV: { href: string; label: string }[] = [
@@ -43,9 +44,12 @@ export function SiteHeader({ wide }: SiteHeaderProps) {
           </div>
         )}
         {!home && <Nav path={path} items={NAV.slice(1)} className={styles.navEnd} />}
-        <div className={styles.account}>
-          <AccountMenu />
-        </div>
+        {/* The sample-data build runs without the api, so there is no one to sign in to. */}
+        {!SAMPLE_DATA && (
+          <div className={styles.account}>
+            <AccountMenu />
+          </div>
+        )}
       </div>
     </header>
   );
