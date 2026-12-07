@@ -308,6 +308,33 @@ describe("loadStreamContent", () => {
     expect(await tagsOf(row!.id)).toEqual([{ name: "Argo Workflows", status: "approved" }]);
   });
 
+  it("publishes a video again once embedding is back on, unconfirmed for the streamer", async () => {
+    // First loaded while embedding was off.
+    await load(stream("aaaaaaaaac2"), NOW, "not_embeddable");
+    expect(await sectionRows("aaaaaaaaac2")).toEqual([]);
+
+    const counts = await load(stream("aaaaaaaaac2"), new Date("2026-12-08T06:00:00Z"));
+
+    expect(counts).toMatchObject({ videosUpdated: 1, videosSkipped: 0, sectionsAdded: 2, transcripts: 1 });
+    expect(await videoRow("aaaaaaaaac2")).toMatchObject({
+      availability: "available",
+      unavailableReason: null,
+      unavailableSince: null,
+      embeddable: true,
+      playbackConfirmedAt: null,
+      playbackConfirmedBy: null,
+    });
+  });
+
+  it("does not publish a video withdrawn for another reason when it embeds again", async () => {
+    await load(stream("aaaaaaaaac3"), NOW, "unlisted");
+
+    const counts = await load(stream("aaaaaaaaac3"));
+
+    expect(counts).toMatchObject({ videosSkipped: 1, sectionsAdded: 0 });
+    expect(await videoRow("aaaaaaaaac3")).toMatchObject({ availability: "unavailable", unavailableReason: "unlisted" });
+  });
+
   it("tags a topic once when the content names it in different cases", async () => {
     const content = stream("aaaaaaaaab6");
     content.sections = [{ ...content.sections[0]!, topics: ["Sample Topic", "sample topic", "SAMPLE TOPIC"] }];

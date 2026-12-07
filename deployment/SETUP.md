@@ -725,8 +725,10 @@ again once the cause is fixed.
 Before writing, the load reads the channel's public Live and Videos tabs
 and asks oEmbed about each video. A video is published only when the
 channel lists it publicly (not members-only) and it embeds; any other one
-goes in unpublished, and one already published is withdrawn. If the tabs
-cannot be read, nothing is loaded.
+goes in unpublished, and one already published is withdrawn. A video held
+only because embedding was off is published again once it embeds, left
+unconfirmed: confirm it in the admin. If the tabs cannot be read, nothing
+is loaded.
 
 Then stop the tunnel (Ctrl-C in the first terminal). Loading again is safe:
 the same files change nothing, and changed files update only what changed.

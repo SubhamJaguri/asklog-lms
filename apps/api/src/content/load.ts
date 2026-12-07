@@ -23,6 +23,9 @@
  * - Playback is confirmed only for a video the loader adds, or one the ingest
  *   held only for its unknown length; a video held again after coming back
  *   stays held for the streamer. Exclusion is never touched.
+ * - A video unavailable only because embedding was off is published again,
+ *   with its content, once the check passes; it stays unconfirmed for the
+ *   streamer to confirm in the admin.
  * - Rejected sections, topics and tags stay rejected. A section or tag is the
  *   loader's to change only while nobody has touched it since the loader
  *   wrote it: source, status and author as written, and `updated_at` still
@@ -209,12 +212,14 @@ async function video(
 
   // Held only for its unknown length, which the file now gives.
   const lengthOnly = stored.availability === "unavailable" && stored.unavailableReason === "not_ready";
-  const publish = lengthOnly && plays;
+  // Embedding turned back on: it plays again, but the streamer confirms it.
+  const embedsAgain = stored.availability === "unavailable" && stored.unavailableReason === "not_embeddable" && plays;
+  const publish = (lengthOnly && plays) || embedsAgain;
   const withdraw = stored.availability === "available" && !plays;
   const change: Partial<typeof videos.$inferInsert> = changed(stored, details);
   if (publish) {
-    Object.assign(change, { availability: "available", unavailableReason: null, unavailableSince: null });
-    if (stored.playbackConfirmedAt === null) Object.assign(change, { playbackConfirmedAt: now, playbackConfirmedBy: LOADER });
+    Object.assign(change, { availability: "available", unavailableReason: null, unavailableSince: null, embeddable: true });
+    if (lengthOnly && stored.playbackConfirmedAt === null) Object.assign(change, { playbackConfirmedAt: now, playbackConfirmedBy: LOADER });
   }
   if (withdraw) {
     Object.assign(change, {
