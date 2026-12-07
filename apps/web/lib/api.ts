@@ -12,11 +12,14 @@ import {
   type CoursesOutput,
   type SearchInput,
   type SearchOutput,
+  type StatsOutput,
   type TopicInput,
   type TopicOutput,
   type TopicsOutput,
   type VideoInput,
   type VideoOutput,
+  type VideosInput,
+  type VideosOutput,
 } from "@asklog-lms/contracts";
 import {
   refineHits,
@@ -26,8 +29,6 @@ import {
   toStream,
   toTopic,
   toVideo,
-  type StatsOutput,
-  type VideosOutput,
 } from "./catalog";
 import { sampleApi } from "./sampleApi";
 import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
@@ -49,8 +50,8 @@ export interface Viewer {
 }
 
 export interface Api {
-  /** The headline counts, or null when the api does not offer them yet. */
-  overview(): Promise<Overview | null>;
+  /** The headline counts. */
+  overview(): Promise<Overview>;
   categories(): Promise<Category[]>;
   topic(slug: string): Promise<TopicDetail | null>;
   courses(): Promise<CourseSummary[]>;
@@ -119,23 +120,11 @@ async function mine<T>(fn: string, empty: T): Promise<T> {
   }
 }
 
-/** A catalog read the api may not offer yet: absent (UNKNOWN_FUNCTION) reads as `empty`. */
-async function optional<T>(fn: string, input: object, empty: T): Promise<T> {
-  try {
-    return await call<T>(fn, input);
-  } catch (error) {
-    if (error instanceof ApiError && error.code === "UNKNOWN_FUNCTION") return empty;
-    throw error;
-  }
-}
-
 const rpcApi: Api = {
-  // Not in the catalog functions yet; until they are, home leaves out the
-  // counts and the stream lists.
-  overview: () => optional<StatsOutput | null>("catalog/stats", {}, null),
+  overview: () => call<StatsOutput>("catalog/stats"),
   streams: async ({ limit }) => {
-    const out = await optional<VideosOutput | null>("catalog/videos", { kind: "live", limit }, null);
-    return out ? out.videos.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount })) : [];
+    const out = await call<VideosOutput>("catalog/videos", { kind: "live", limit } satisfies VideosInput);
+    return out.videos.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount }));
   },
   categories: async () => toCategories(await call<TopicsOutput>("catalog/topics")),
   topic: async (slug) => {

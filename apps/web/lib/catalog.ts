@@ -185,19 +185,3 @@ export function toStream(out: VideoOutput): StreamDetail {
     sections: out.sections.map(toSection),
   };
 }
-
-/*
- * Asked of the catalog and not in the contract yet: `catalog/stats` ({} in)
- * and `catalog/videos` ({ kind?, limit, offset } in, newest first). They move
- * to @asklog-lms/contracts with the functions.
- */
-export interface StatsOutput {
-  streams: number;
-  totalSeconds: number;
-  sections: number;
-}
-
-export interface VideosOutput {
-  videos: (VideoSummary & { sectionCount: number })[];
-  page: { limit: number; offset: number; hasMore: boolean };
-}

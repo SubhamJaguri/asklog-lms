@@ -22,7 +22,7 @@ import { useLoad } from "@/lib/useLoad";
 import styles from "./Home.module.css";
 
 interface HomeData {
-  overview: Overview | null;
+  overview: Overview;
   courses: CourseSummary[];
   progress: CourseProgress[];
   latest: StreamDetail | null;
@@ -74,7 +74,7 @@ export function Home() {
                 ))}
               </ul>
             </div>
-            <Stats overview={data?.overview ?? undefined} />
+            <Stats overview={data?.overview} />
           </div>
           <aside className={styles.continue}>
             {data ? <Continue courses={data.courses} progress={data.progress} /> : <ContinueSkeleton />}

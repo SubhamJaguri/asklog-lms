@@ -97,10 +97,33 @@ describe("api client", () => {
     expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body as string).offset)).toEqual([0, 50]);
   });
 
-  it("reads home's stats and stream list as absent while the api does not offer them", async () => {
-    const { api } = await withApi(() => ({ status: "error", errorMessage: "No function", errorCode: "UNKNOWN_FUNCTION" }));
-    expect(await api.overview()).toBeNull();
-    expect(await api.streams({ limit: 5 })).toEqual([]);
+  it("reads home's counts and newest streams from catalog/stats and catalog/videos", async () => {
+    const { api, fetch } = await withApi((url) =>
+      url.endsWith("/catalog/stats")
+        ? { status: "ok", output: { streams: 29, totalSeconds: 514800, sections: 412 } }
+        : {
+            status: "ok",
+            output: {
+              videos: [
+                {
+                  id: "v1",
+                  externalId: "yXexD_tbW-c",
+                  kind: "live",
+                  title: "Vibe coding | Opus 5.5",
+                  publishedAt: "2026-12-05T12:00:00.000Z",
+                  durationSeconds: 18875,
+                  thumbnailUrl: null,
+                  sectionCount: 12,
+                },
+              ],
+              page: { limit: 5, offset: 0, hasMore: true },
+            },
+          },
+    );
+    expect(await api.overview()).toEqual({ streams: 29, totalSeconds: 514800, sections: 412 });
+    const streams = await api.streams({ limit: 5 });
+    expect(streams).toEqual([expect.objectContaining({ externalId: "yXexD_tbW-c", sectionCount: 12, durationSeconds: 18875 })]);
+    expect(JSON.parse(fetch.mock.calls[1]![1].body as string)).toEqual({ kind: "live", limit: 5 });
   });
 
   it("reads NOT_FOUND as no record", async () => {
