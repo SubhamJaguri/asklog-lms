@@ -96,6 +96,30 @@ describe("channelListing", () => {
   });
 });
 
+describe("an unrecognized listing is unknown, never empty", () => {
+  it("refuses a tab whose content is not a video grid", async () => {
+    const html = page("streams", []).replace('"richGridRenderer"', '"sectionListRenderer"');
+    const { fetch } = serving({ streams: html });
+
+    await expect(channelListing(CHANNEL, { fetch })).rejects.toThrow("streams, page 1: not a video grid");
+  });
+
+  it("refuses an item of an unknown kind", async () => {
+    const { fetch } = serving({ streams: page("streams", [lockup("live0000001"), { richItemRenderer: { content: { shortsLockupViewModel: {} } } }]) });
+
+    await expect(channelListing(CHANNEL, { fetch })).rejects.toThrow("streams, page 1: item 2 is not a video");
+  });
+
+  it("refuses a continuation that answers 200 without the appended items", async () => {
+    const odd = (async (url: string) =>
+      url.endsWith("/youtubei/v1/browse")
+        ? Response.json({ responseContext: {} })
+        : new Response(page("streams", [lockup("live0000001"), more("t1")]))) as typeof fetch;
+
+    await expect(channelListing(CHANNEL, { fetch: odd })).rejects.toThrow("streams, page 2: not a continuation");
+  });
+});
+
 describe("parsePage", () => {
   it("reads the channel, the client version and the selected tab", () => {
     const parsed = parsePage(page("streams", [lockup("live0000001")]), "streams");

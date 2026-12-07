@@ -11,9 +11,9 @@ import type { StreamContent } from "@asklog-lms/contracts";
 import { asc, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../scripts/load-content.js";
-import { emptyCounts, LOADER, loadStreamContent, slugify, type PlaybackCheck } from "../src/content/load.js";
+import { emptyCounts, LOADER, loadStreamContent, nameFromSlug, slugify, type PlaybackCheck } from "../src/content/load.js";
 import { db } from "../src/db/client.js";
-import { courseModules, courses, lessons, sections, sectionTopics, topics, videos } from "../src/db/schema.js";
+import { channels, courseModules, courses, lessons, sections, sectionTopics, topics, videos } from "../src/db/schema.js";
 import { useTestDatabase } from "./helpers/database.js";
 
 useTestDatabase();
@@ -271,6 +271,25 @@ describe("loadStreamContent", () => {
     expect(await videoRow("aaaaaaaaab8")).toMatchObject({ availability: "unavailable", unavailableReason: "removed", playbackConfirmedAt: null });
   });
 
+  it("refuses a video stored under another channel, changing nothing", async () => {
+    const [other] = await db().insert(channels).values({ externalId: "UCsomeoneelse0000000000a", title: "Someone else" }).returning();
+    await db().insert(videos).values({
+      channelId: other!.id,
+      externalId: "aaaaaaaaab9",
+      title: "Theirs",
+      durationSeconds: 600,
+      privacyStatus: "public",
+      embeddable: true,
+      availability: "available",
+    });
+    const before = await videoRow("aaaaaaaaab9");
+
+    await expect(load(stream("aaaaaaaaab9"))).rejects.toThrow("belongs to another channel");
+
+    expect(await videoRow("aaaaaaaaab9")).toEqual(before);
+    expect(await sectionRows("aaaaaaaaab9")).toEqual([]);
+  });
+
   it("tags a topic once when the content names it in different cases", async () => {
     const content = stream("aaaaaaaaab6");
     content.sections = [{ ...content.sections[0]!, topics: ["Sample Topic", "sample topic", "SAMPLE TOPIC"] }];
@@ -307,6 +326,17 @@ describe("loadStreamContent", () => {
   });
 });
 
+describe("topic names from slugs", () => {
+  it("spells initials and brands, and keeps small words small", () => {
+    expect(nameFromSlug("claude-code")).toBe("Claude Code");
+    expect(nameFromSlug("llm-apis")).toBe("LLM APIs");
+    expect(nameFromSlug("e2e-testing")).toBe("E2E Testing");
+    expect(nameFromSlug("planning-and-specs")).toBe("Planning and Specs");
+    expect(nameFromSlug("live-q-and-a")).toBe("Live Q&A");
+    expect(nameFromSlug("saas-building")).toBe("SaaS Building");
+  });
+});
+
 describe("slugify", () => {
   it("makes URL-safe slugs", () => {
     expect(slugify("Argo CD")).toBe("argo-cd");
@@ -327,6 +357,8 @@ describe("load-content", () => {
     await rm(folder, { recursive: true, force: true });
   });
   const write = (name: string, content: unknown) => writeFile(join(folder, name), JSON.stringify(content));
+  /** Writes a stream's file under its video's id, as the loader expects. */
+  const save = (content: StreamContent) => write(`${content.video.externalId}.json`, content);
   /** Every test video listed publicly, and embeddable. */
   const deps = {
     env: CHANNEL_ENV,
@@ -335,8 +367,8 @@ describe("load-content", () => {
   };
 
   it("loads every file in the folder and prints the counts", async () => {
-    await write("one.json", stream("bbbbbbbbbb1"));
-    await write("two.json", stream("bbbbbbbbbb2"));
+    await save(stream("bbbbbbbbbb1"));
+    await save(stream("bbbbbbbbbb2"));
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
     expect(await main([folder], deps)).toBe(0);
@@ -346,22 +378,22 @@ describe("load-content", () => {
   });
 
   it("writes nothing when any file is invalid, and names the problems", async () => {
-    await write("good.json", stream("bbbbbbbbbb3"));
+    await save(stream("bbbbbbbbbb3"));
     const bad = stream("bbbbbbbbbb4");
     bad.sections[1]!.endSeconds = 7200;
-    await write("bad.json", bad);
-    await writeFile(join(folder, "broken.json"), '{"secret transcript');
+    await save(bad);
+    await writeFile(join(folder, "brokenjson1.json"), '{"secret transcript');
     const nul = stream("bbbbbbbbbb7");
     nul.sections[0]!.transcript = "private words\u0000more";
-    await write("nul.json", nul);
+    await save(nul);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
     expect(await main([folder], deps)).toBe(1);
 
     const message = String(error.mock.calls[0]?.[0]);
-    expect(message).toContain("bad.json: sections.1.endSeconds: a section ends after the video does");
-    expect(message).toContain("broken.json: not valid JSON");
-    expect(message).toContain("nul.json: sections.0.transcript: contains a control character");
+    expect(message).toContain("bbbbbbbbbb4.json: sections.1.endSeconds: a section ends after the video does");
+    expect(message).toContain("brokenjson1.json: not valid JSON");
+    expect(message).toContain("bbbbbbbbbb7.json: sections.0.transcript: contains a control character");
     // Names files and fields only, never what they hold.
     expect(message).not.toContain("secret");
     expect(message).not.toContain("private words");
@@ -369,25 +401,60 @@ describe("load-content", () => {
   });
 
   it("only checks with --check", async () => {
-    await write("one.json", stream("bbbbbbbbbb5"));
+    await save(stream("bbbbbbbbbb5"));
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     expect(await main([folder, "--check"], { env: {} })).toBe(0);
     expect(await db().select().from(videos).where(eq(videos.externalId, "bbbbbbbbbb5"))).toEqual([]);
   });
 
-  it("refuses two files for one video, and bad usage", async () => {
-    await write("one.json", stream("bbbbbbbbbb6"));
-    await write("again.json", stream("bbbbbbbbbb6"));
+  it("refuses a file not named by its video's id, and bad usage", async () => {
+    await write("bbbbbbbbbb5.json", stream("bbbbbbbbbb6"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
     expect(await main([folder], deps)).toBe(1);
-    expect(String(error.mock.calls[0]?.[0])).toContain("again.json, one.json: all for video bbbbbbbbbb6");
+    expect(String(error.mock.calls[0]?.[0])).toContain("bbbbbbbbbb5.json: video.externalId: not the file's name");
     expect(await main([])).toBe(64);
   });
 
+  it("ignores files that are not content, and reads the topic catalog", async () => {
+    const content = stream("bbbbbbbbbb1");
+    content.sections = [{ ...content.sections[0]!, topics: ["ci-cd", "llm-apis", "Plain Name"] }];
+    await save(content);
+    await write("topics.json", { note: "shared tags", topics: { "ci-cd": "Pipelines that test and ship", "llm-apis": { name: "LLM APIs", description: null } } });
+    await write("streams-index.json", { streams: [] });
+    await writeFile(join(folder, "NOTE.md"), "notes");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    expect(await main([folder], deps)).toBe(0);
+
+    expect(log.mock.calls[0]?.[0]).toBe("1 file(s), 1 section(s), 2 catalog topic(s): valid.");
+    expect(log.mock.calls[1]?.[0]).toBe("Ignored (not content): NOTE.md, streams-index.json");
+    const added = await db()
+      .select({ slug: topics.slug, name: topics.name, description: topics.description })
+      .from(topics)
+      .where(inArray(topics.slug, ["ci-cd", "llm-apis", "plain-name"]))
+      .orderBy(asc(topics.slug));
+    expect(added).toEqual([
+      { slug: "ci-cd", name: "CI CD", description: "Pipelines that test and ship" },
+      { slug: "llm-apis", name: "LLM APIs", description: null },
+      { slug: "plain-name", name: "Plain Name", description: null },
+    ]);
+  });
+
+  it("refuses a topic slug missing from the catalog", async () => {
+    const content = stream("bbbbbbbbbb2");
+    content.sections = [{ ...content.sections[0]!, topics: ["not-listed"] }];
+    await save(content);
+    await write("topics.json", { topics: { "ci-cd": "Pipelines" } });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await main([folder, "--check"], deps)).toBe(1);
+    expect(String(error.mock.calls[0]?.[0])).toContain("bbbbbbbbbb2.json: sections.0.topics.0: not in topics.json");
+  });
+
   it("needs the channel from the environment to load", async () => {
-    await write("one.json", stream("bbbbbbbbbb8"));
+    await save(stream("bbbbbbbbbb8"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -399,7 +466,7 @@ describe("load-content", () => {
   });
 
   it("loads a video the channel does not list publicly as unlisted, unpublished", async () => {
-    await write("one.json", stream("ccccccccccc"));
+    await save(stream("ccccccccccc"));
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     expect(await main([folder], deps)).toBe(0);
@@ -408,7 +475,7 @@ describe("load-content", () => {
   });
 
   it("loads nothing when the channel's listing cannot be read", async () => {
-    await write("one.json", stream("bbbbbbbbbb0"));
+    await save(stream("bbbbbbbbbb0"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -419,7 +486,7 @@ describe("load-content", () => {
   });
 
   it("reports a failed load by file and cause, without the file's text", async () => {
-    await write("one.json", stream("bbbbbbbbbb9"));
+    await save(stream("bbbbbbbbbb9"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const failing = async () => {
@@ -429,7 +496,7 @@ describe("load-content", () => {
     expect(await main([folder], { ...deps, embedStatus: failing })).toBe(1);
 
     const message = String(error.mock.calls[0]?.[0]);
-    expect(message).toContain("one.json: not loaded: connection refused");
+    expect(message).toContain("bbbbbbbbbb9.json: not loaded: connection refused");
     expect(message).not.toContain("today we install");
   });
 });

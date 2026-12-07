@@ -19,6 +19,7 @@
  *   transcripts cleared, flagged when a course uses it.
  * - The video's row is locked for the whole load of its file, so a
  *   withdrawal running at the same time is never overwritten.
+ * - A video stored under another channel is refused, unchanged.
  * - Playback is confirmed only for a video the loader adds, or one the ingest
  *   held only for its unknown length; a video held again after coming back
  *   stays held for the streamer. Exclusion is never touched.
@@ -27,7 +28,7 @@
  *   wrote it: source, status and author as written, and `updated_at` still
  *   equal to `proposed_at` (every write by the loader sets both).
  */
-import type { StreamContent, StreamSection } from "@asklog-lms/contracts";
+import { TOPIC_SLUG, type StreamContent, type StreamSection, type TopicCatalog } from "@asklog-lms/contracts";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { channels, lessons, progress, sections, sectionTopics, topics, videos } from "../db/schema.js";
@@ -95,7 +96,43 @@ export type PlaybackCheck = "public" | "unlisted" | "not_embeddable" | "removed"
 export interface LoadOptions {
   channel: ContentChannel;
   check: PlaybackCheck;
+  /** The folder's topic catalog, when it has one. */
+  catalog?: TopicCatalog;
   now?: Date;
+}
+
+/** A topic as the content names it: by slug (from the catalog, or as given) or by name. */
+export interface TopicRef {
+  slug: string;
+  name: string;
+  description: string | null;
+}
+
+/**
+ * What a section's topic token stands for. A slug takes its name and
+ * description from the catalog, or a name made from its words ("ci-cd" ->
+ * "CI CD"; the streamer can rename it); anything else is a name.
+ */
+export function topicRef(token: string, catalog?: TopicCatalog): TopicRef {
+  const entry = catalog?.topics[token];
+  if (typeof entry === "string") return { slug: token, name: nameFromSlug(token), description: entry };
+  if (entry) return { slug: token, name: entry.name, description: entry.description };
+  if (TOPIC_SLUG.test(token)) return { slug: token, name: nameFromSlug(token), description: null };
+  return { slug: slugify(token), name: token, description: null };
+}
+
+/** Words that read as initials or a brand's own casing. */
+const SPELLED = new Map(
+  Object.entries({ ai: "AI", api: "API", apis: "APIs", cd: "CD", ci: "CI", e2e: "E2E", llm: "LLM", llms: "LLMs", mcp: "MCP", ml: "ML", q: "Q", saas: "SaaS", ui: "UI", ux: "UX", devops: "DevOps" }),
+);
+
+/** "llm-apis" -> "LLM APIs", "live-q-and-a" -> "Live Q&A". */
+export function nameFromSlug(slug: string): string {
+  return slug
+    .split("-")
+    .map((word, i) => SPELLED.get(word) ?? (i > 0 && ["and", "or", "of", "a", "the"].includes(word) ? word : word[0]!.toUpperCase() + word.slice(1)))
+    .join(" ")
+    .replace(/\bQ and a\b/, "Q&A");
 }
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -112,7 +149,7 @@ export async function loadStreamContent(db: Db, content: StreamContent, counts: 
     }
     const loaded = await videoSections(tx, videoId, content.sections, counts, now);
     for (const { sectionId, section } of loaded) {
-      const topicIds = await topicsNamed(tx, section.topics, counts, now);
+      const topicIds = await topicsNamed(tx, section.topics.map((token) => topicRef(token, options.catalog)), counts, now);
       await topicTags(tx, sectionId, topicIds, counts, now);
     }
   });
@@ -147,6 +184,8 @@ async function video(
   const plays = check === "public";
   // Held until the transaction ends: the decision below rests on this row.
   const [stored] = await tx.select().from(videos).where(eq(videos.externalId, given.externalId)).for("update");
+  // The files are one channel's: a video stored under another is not theirs to change.
+  if (stored && stored.channelId !== channelId) throw new Error(`video ${given.externalId} belongs to another channel; nothing of it was changed`);
   if (!stored) {
     const [row] = await tx
       .insert(videos)
@@ -279,15 +318,18 @@ async function videoSections(
   return loaded;
 }
 
-/** The ids of the topics with these names, adding or approving them; a topic the streamer rejected is left out. */
-async function topicsNamed(tx: Tx, names: string[], counts: LoadCounts, now: Date): Promise<string[]> {
+/**
+ * The ids of these topics, matched by slug or by name ignoring case, adding
+ * or approving them; a topic the streamer rejected is left out.
+ */
+async function topicsNamed(tx: Tx, refs: TopicRef[], counts: LoadCounts, now: Date): Promise<string[]> {
   const ids = new Set<string>();
   // Names differing only in case are one topic.
-  for (const name of new Map(names.map((name) => [name.toLowerCase(), name])).values()) {
+  for (const ref of new Map(refs.map((ref) => [ref.name.toLowerCase(), ref])).values()) {
     const matches = await tx
       .select({ id: topics.id, status: topics.status })
       .from(topics)
-      .where(sql`lower(${topics.name}) = lower(${name})`);
+      .where(or(eq(topics.slug, ref.slug), sql`lower(${topics.name}) = lower(${ref.name})`));
     const live = matches.find((topic) => topic.status !== "rejected");
     if (live) {
       if (live.status === "proposed") {
@@ -300,7 +342,15 @@ async function topicsNamed(tx: Tx, names: string[], counts: LoadCounts, now: Dat
     if (matches.length > 0) continue;
     const [row] = await tx
       .insert(topics)
-      .values({ slug: await freeSlug(tx, slugify(name)), name, status: "approved", proposedBy: LOADER, proposedAt: now, sourceRun: LOADER })
+      .values({
+        slug: await freeSlug(tx, ref.slug),
+        name: ref.name,
+        description: ref.description,
+        status: "approved",
+        proposedBy: LOADER,
+        proposedAt: now,
+        sourceRun: LOADER,
+      })
       .returning({ id: topics.id });
     counts.topicsAdded++;
     ids.add(row!.id);

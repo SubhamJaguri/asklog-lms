@@ -1,8 +1,15 @@
 /**
  * `pnpm load-content <folder> [--check]`: imports every stream content file
- * (`*.json`, @asklog-lms/contracts `streamContentSchema`) in a folder into the
- * catalog (src/content/load.ts), as the api's login. Every file is checked
- * first; if any is invalid, nothing is written. `--check` stops after that.
+ * in a folder into the catalog (src/content/load.ts), as the api's login.
+ *
+ * - `<video id>.json`: one stream (@asklog-lms/contracts `streamContentSchema`),
+ *   named by its video's id.
+ * - `topics.json`, optional: the topic catalog (`topicCatalogSchema`). With
+ *   it, every topic slug the sections use must be in it.
+ * - Anything else in the folder is ignored, and listed.
+ *
+ * Every file is checked first; if any is invalid, nothing is written.
+ * `--check` stops after that.
  * Loading then checks each video's playback: listed publicly by the channel
  * (its public Live and Videos tabs, members-only videos left out) and
  * embeddable by oEmbed. Only such a video is published.
@@ -22,11 +29,15 @@
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { streamContentSchema, type StreamContent } from "@asklog-lms/contracts";
+import { TOPIC_SLUG, streamContentSchema, topicCatalogSchema, type StreamContent, type TopicCatalog } from "@asklog-lms/contracts";
 import { emptyCounts, loadStreamContent, type ContentChannel, type PlaybackCheck } from "../src/content/load.js";
 import { closeDb, db } from "../src/db/client.js";
 import { YouTubeFeed, type EmbedStatus } from "../src/ingest/youtube/feed.js";
 import { channelListing } from "../src/ingest/youtube/listing.js";
+
+/** A stream's file: its video id, then `.json`. */
+const CONTENT_FILE = /^[A-Za-z0-9_-]{11}\.json$/;
+const CATALOG_FILE = "topics.json";
 
 export interface LoadContentDeps {
   env?: NodeJS.ProcessEnv;
@@ -45,32 +56,61 @@ export async function main(argv: string[], deps: LoadContentDeps = {}): Promise<
   }
   const folder = folders[0]!;
 
-  const names = (await readdir(folder)).filter((name) => name.endsWith(".json")).sort();
+  const entries = (await readdir(folder, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name).sort();
+  const names = entries.filter((name) => CONTENT_FILE.test(name));
+  const ignored = entries.filter((name) => !CONTENT_FILE.test(name) && name !== CATALOG_FILE);
   const files: { name: string; content: StreamContent }[] = [];
   const problems: string[] = [];
-  for (const name of names) {
-    let parsed: unknown;
+  const read = async (name: string): Promise<unknown> => {
     try {
-      parsed = JSON.parse(await readFile(join(folder, name), "utf8"));
+      return JSON.parse(await readFile(join(folder, name), "utf8"));
     } catch {
       // The parser's message quotes the file around the error.
       problems.push(`${name}: not valid JSON`);
+      return undefined;
+    }
+  };
+  const issues = (name: string, error: { issues: { path: PropertyKey[]; message: string }[] }) => {
+    for (const issue of error.issues) problems.push(`${name}: ${issue.path.map(String).join(".") || "(file)"}: ${issue.message}`);
+  };
+
+  let catalog: TopicCatalog | undefined;
+  if (entries.includes(CATALOG_FILE)) {
+    const parsed = await read(CATALOG_FILE);
+    if (parsed !== undefined) {
+      const result = topicCatalogSchema.safeParse(parsed);
+      if (result.success) catalog = result.data;
+      else issues(CATALOG_FILE, result.error);
+    }
+  }
+  for (const name of names) {
+    const parsed = await read(name);
+    if (parsed === undefined) continue;
+    const result = streamContentSchema.safeParse(parsed);
+    if (!result.success) {
+      issues(name, result.error);
       continue;
     }
-    const result = streamContentSchema.safeParse(parsed);
-    if (result.success) files.push({ name, content: result.data });
-    else for (const issue of result.error.issues) problems.push(`${name}: ${issue.path.join(".") || "(file)"}: ${issue.message}`);
+    const content = result.data;
+    if (`${content.video.externalId}.json` !== name) problems.push(`${name}: video.externalId: not the file's name`);
+    content.sections.forEach((section, i) =>
+      section.topics.forEach((token, j) => {
+        if (catalog && TOPIC_SLUG.test(token) && !(token in catalog.topics)) {
+          problems.push(`${name}: sections.${i}.topics.${j}: not in ${CATALOG_FILE}`);
+        }
+      }),
+    );
+    files.push({ name, content });
   }
-  const ids = new Map<string, string[]>();
-  for (const { name, content } of files) ids.set(content.video.externalId, [...(ids.get(content.video.externalId) ?? []), name]);
-  for (const [id, sharing] of ids) if (sharing.length > 1) problems.push(`${sharing.join(", ")}: all for video ${id}`);
 
   if (problems.length > 0) {
     console.error(`${problems.length} problem(s) in ${folder}; nothing was loaded.\n${problems.join("\n")}`);
     return 1;
   }
   const sectionCount = files.reduce((sum, { content }) => sum + content.sections.length, 0);
-  console.log(`${files.length} file(s), ${sectionCount} section(s): valid.`);
+  const topicCount = catalog ? `, ${Object.keys(catalog.topics).length} catalog topic(s)` : "";
+  console.log(`${files.length} file(s), ${sectionCount} section(s)${topicCount}: valid.`);
+  if (ignored.length > 0) console.log(`Ignored (not content): ${ignored.join(", ")}`);
   if (check) return 0;
 
   const channel = contentChannel(deps.env ?? process.env);
@@ -94,7 +134,7 @@ export async function main(argv: string[], deps: LoadContentDeps = {}): Promise<
       try {
         const embed = await embedStatus(content.video.externalId);
         const check: PlaybackCheck = embed !== "embeddable" ? embed : listed.has(content.video.externalId) ? "public" : "unlisted";
-        await loadStreamContent(db(), content, counts, { channel, check });
+        await loadStreamContent(db(), content, counts, { channel, check, catalog });
       } catch (error) {
         // Each file loads in its own transaction: those before it stay loaded.
         console.error(`${name}: not loaded: ${rootMessage(error)}. Files before it are loaded; loading again is safe.`);

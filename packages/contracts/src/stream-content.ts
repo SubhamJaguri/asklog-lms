@@ -28,7 +28,11 @@ export const streamSectionSchema = z
     endSeconds: seconds.nullable(),
     title: text,
     summary: plain.trim().nullable().default(null),
-    /** Topic names, as shown to viewers ("Argo CD"). */
+    /**
+     * The section's topics: a slug from the folder's topic catalog
+     * (`topicCatalogSchema`, "argo-cd"), or a name as shown to viewers
+     * ("Argo CD").
+     */
     topics: z.array(text).default([]),
     transcript: plain.trim().nullable().default(null),
   })
@@ -65,3 +69,18 @@ export const streamContentSchema = z
     });
   });
 export type StreamContent = z.infer<typeof streamContentSchema>;
+
+/** A topic slug: lower-case words joined by single hyphens, as the catalog's slugs are. */
+export const TOPIC_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * The folder's topic catalog (`topics.json`, optional): each slug the
+ * sections use, with its description, or its name and description.
+ */
+export const topicCatalogSchema = z.object({
+  topics: z.record(
+    z.string().regex(TOPIC_SLUG, "not a topic slug"),
+    z.union([text, z.object({ name: text, description: plain.trim().nullable().default(null) })]),
+  ),
+});
+export type TopicCatalog = z.infer<typeof topicCatalogSchema>;

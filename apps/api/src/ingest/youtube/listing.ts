@@ -8,6 +8,9 @@
  *
  * Anything but the channel's own pages in the shape expected is an error,
  * never a short listing: a missing video must not read as an unlisted one.
+ * Every item of a listing must be a video or the "show more" marker; an
+ * item of any other kind means YouTube changed its pages, and the listing
+ * is unknown.
  */
 
 const CHANNEL_URL = "https://www.youtube.com/channel";
@@ -38,7 +41,7 @@ export async function channelListing(channelId: string, options: ChannelListingO
     // A channel without this tab shows another one instead.
     if (!page.tab) continue;
 
-    let items = collect(page.tab);
+    let items = gridItems(page.tab, `${tab}, page 1`);
     for (let pages = 1; ; pages++) {
       for (const video of items.videos) if (!video.membersOnly) ids.add(video.id);
       if (!items.continuation) break;
@@ -53,9 +56,7 @@ export async function channelListing(channelId: string, options: ChannelListingO
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!more.ok) throw new Error(`YouTube channel page ${tab}, page ${pages + 1}: ${more.status}`);
-      const body = (await more.json()) as { onResponseReceivedActions?: unknown };
-      if (!Array.isArray(body.onResponseReceivedActions)) throw new Error(`YouTube channel page ${tab}, page ${pages + 1}: not a continuation`);
-      items = collect(body.onResponseReceivedActions);
+      items = continuationItems(await more.json(), `${tab}, page ${pages + 1}`);
     }
   }
   return ids;
@@ -92,35 +93,40 @@ interface Items {
   continuation: string | null;
 }
 
-/** The videos in a listing, and the token for the next page when there is one. */
-function collect(node: unknown): Items {
-  const items: Items = { videos: [], continuation: null };
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item);
-      return;
+/** The items of a tab's grid. */
+function gridItems(tab: unknown, where: string): Items {
+  const contents = (tab as { richGridRenderer?: { contents?: unknown } } | null)?.richGridRenderer?.contents;
+  if (!Array.isArray(contents)) throw new Error(`YouTube channel page ${where}: not a video grid`);
+  return items(contents, where);
+}
+
+/** The items a "show more" request appended. */
+function continuationItems(body: unknown, where: string): Items {
+  const actions = (body as { onResponseReceivedActions?: unknown } | null)?.onResponseReceivedActions;
+  const appended = Array.isArray(actions)
+    ? actions.map((action) => (action as { appendContinuationItemsAction?: { continuationItems?: unknown } })?.appendContinuationItemsAction?.continuationItems)
+    : [];
+  if (appended.length !== 1 || !Array.isArray(appended[0])) throw new Error(`YouTube channel page ${where}: not a continuation`);
+  return items(appended[0], where);
+}
+
+/** Videos and the "show more" token; any other item makes the listing unknown. */
+function items(list: unknown[], where: string): Items {
+  const found: Items = { videos: [], continuation: null };
+  for (const [i, item] of list.entries()) {
+    const lockup = (item as { richItemRenderer?: { content?: { lockupViewModel?: { contentId?: unknown; contentType?: unknown } } } })
+      ?.richItemRenderer?.content?.lockupViewModel;
+    const token = (item as { continuationItemRenderer?: { continuationEndpoint?: { continuationCommand?: { token?: unknown } } } })
+      ?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+    if (lockup && lockup.contentType === "LOCKUP_CONTENT_TYPE_VIDEO" && typeof lockup.contentId === "string" && /^[A-Za-z0-9_-]{11}$/.test(lockup.contentId)) {
+      found.videos.push({ id: lockup.contentId, membersOnly: isMembersOnly(lockup) });
+    } else if (typeof token === "string" && token && i === list.length - 1) {
+      found.continuation = token;
+    } else {
+      throw new Error(`YouTube channel page ${where}: item ${i + 1} is not a video`);
     }
-    if (!value || typeof value !== "object") return;
-    const object = value as Record<string, unknown>;
-    const lockup = object.lockupViewModel as { contentId?: unknown; contentType?: unknown } | undefined;
-    if (lockup) {
-      if (lockup.contentType === "LOCKUP_CONTENT_TYPE_VIDEO" && typeof lockup.contentId === "string") {
-        items.videos.push({ id: lockup.contentId, membersOnly: isMembersOnly(lockup) });
-      }
-      return;
-    }
-    const next = object.continuationItemRenderer as
-      | { continuationEndpoint?: { continuationCommand?: { token?: unknown } } }
-      | undefined;
-    if (next) {
-      const token = next.continuationEndpoint?.continuationCommand?.token;
-      if (typeof token === "string") items.continuation = token;
-      return;
-    }
-    for (const child of Object.values(object)) walk(child);
-  };
-  walk(node);
-  return items;
+  }
+  return found;
 }
 
 function isMembersOnly(lockup: unknown): boolean {
