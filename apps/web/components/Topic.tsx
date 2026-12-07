@@ -16,9 +16,10 @@ import { Timecode } from "@/components/ui/Timecode";
 import { VideoThumb } from "@/components/ui/VideoThumb";
 import { Button } from "@/components/ui/Button";
 import { api } from "@/lib/api";
-import { categoryHref, courseHref, sectionHref, topicHref } from "@/lib/links";
+import { categoryHref, courseHref, playHref, topicHref } from "@/lib/links";
+import { SmartLink } from "@/components/ui/SmartLink";
 import type { CourseProgress, LadderStep, Level, Section, TopicDetail } from "@/lib/types";
-import { longVideo, sectionLength, sectionRange } from "@/lib/sections";
+import { longVideo, newestFirst, sectionLength, sectionRange } from "@/lib/sections";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Topic.module.css";
 
@@ -106,11 +107,13 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
                 Topics
               </Link>
             </li>
-            <li>
-              <Link href={categoryHref(topic.category.slug)} className="link">
-                {topic.category.name}
-              </Link>
-            </li>
+            {topic.category && (
+              <li>
+                <Link href={categoryHref(topic.category.slug)} className="link">
+                  {topic.category.name}
+                </Link>
+              </li>
+            )}
             <li aria-current="page">{topic.name}</li>
           </ol>
         </nav>
@@ -144,11 +147,13 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
           <ul className={styles.streams} aria-label="Streams that cover it">
             {topic.streams.map((s) => (
               <li key={s.id}>
-                <a href={youtubeUrl(s.externalId)} target="_blank" rel="noreferrer" aria-label={`${s.title}, ${formatDate(s.publishedAt)}, on YouTube`}>
+                <a href={youtubeUrl(s.externalId)} target="_blank" rel="noreferrer" aria-label={[s.title, formatDate(s.publishedAt), "on YouTube"].filter(Boolean).join(", ")}>
                   <VideoThumb youtubeId={s.externalId} size="md" className={styles.streamThumb} />
                 </a>
                 <p className="t-mono c-2">
-                  {formatDate(s.publishedAt, { short: true })} · {plural(s.sectionCount, "section")}
+                  {[formatDate(s.publishedAt, { short: true }), plural(s.sectionCount, "section")]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </li>
             ))}
@@ -190,7 +195,7 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
                     return (
                       <li key={c.slug}>
                         <Link href={courseHref(c.slug)} className={styles.course}>
-                          <VideoThumb youtubeId={c.coverVideoId} size="md" className={styles.courseThumb} />
+                          <VideoThumb youtubeId={c.coverVideoId} src={c.coverUrl} size="md" className={styles.courseThumb} />
                           <span className={styles.courseBody}>
                             <span className={styles.courseTitle}>{c.title}</span>
                             {p && p.done > 0 ? (
@@ -243,18 +248,18 @@ function Stat({ value, label }: { value: string; label: string }) {
 
 function LadderCard({ section, state }: { section: Section; state: "done" | "next" | "todo" }) {
   const seconds = sectionLength(section);
-  const href = sectionHref(section.id);
+  const href = playHref(section);
   return (
     <div className={styles.step}>
       <VideoThumb youtubeId={section.video.externalId} size="md" className={styles.stepThumb} />
       <div className={styles.stepBody}>
         <h3 className={styles.stepTitle}>
-          <Link href={href} className={styles.stretch}>
+          <SmartLink href={href} className={styles.stretch}>
             {section.title}
-          </Link>
+          </SmartLink>
         </h3>
         <p className={`${styles.stepMeta} t-small`}>
-          Stream, {formatDate(section.video.publishedAt, { short: true })} ·{" "}
+          {["Stream", formatDate(section.video.publishedAt, { short: true })].filter(Boolean).join(", ")} ·{" "}
           <span className="t-mono">{sectionRange(section)}</span>
         </p>
         {state === "done" && <p className={styles.watched}>Watched</p>}
@@ -282,9 +287,11 @@ const LEVEL_ORDER: Record<Level, number> = { beginner: 0, intermediate: 1, advan
 function sortSections(sections: Section[], order: Order): Section[] {
   const length = (s: Section) => sectionLength(s) ?? 0;
   return [...sections].sort((a, b) => {
-    if (order === "easiest") return LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || length(a) - length(b);
+    // A section without a level yet sorts after the advanced ones.
+    const rank = (s: Section) => (s.level ? LEVEL_ORDER[s.level] : 3);
+    if (order === "easiest") return rank(a) - rank(b) || length(a) - length(b);
     if (order === "longest") return length(b) - length(a);
-    return b.video.publishedAt.localeCompare(a.video.publishedAt) || a.startSeconds - b.startSeconds;
+    return newestFirst(a.video.publishedAt, b.video.publishedAt) || a.startSeconds - b.startSeconds;
   });
 }
 
@@ -320,19 +327,25 @@ function AllSections({ sections }: { sections: Section[] }) {
             {sorted.map((s) => (
               <tr key={s.id}>
                 <td>
-                  <Link href={sectionHref(s.id)} className={styles.rowLink}>
+                  <SmartLink href={playHref(s)} className={styles.rowLink}>
                     <VideoThumb youtubeId={s.video.externalId} size="md" className={styles.rowThumb} />
                     <span>{s.title}</span>
-                  </Link>
+                  </SmartLink>
                 </td>
                 <td className="c-2">
-                  {streamModels(s.video.title)} · <span className="t-mono">{formatDate(s.video.publishedAt, { short: true })}</span>
+                  {streamModels(s.video.title)}
+                  {s.video.publishedAt && (
+                    <>
+                      {" · "}
+                      <span className="t-mono">{formatDate(s.video.publishedAt, { short: true })}</span>
+                    </>
+                  )}
                 </td>
-                <td className="c-2">{levelWord(s.level)}</td>
+                <td className="c-2">{s.level ? levelWord(s.level) : ""}</td>
                 <td className={styles.play}>
                   <Timecode
                     seconds={s.startSeconds}
-                    href={sectionHref(s.id)}
+                    href={playHref(s)}
                     label={s.title}
                     hours={longVideo(s)}
                   />

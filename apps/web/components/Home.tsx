@@ -15,13 +15,14 @@ import { VideoThumb } from "@/components/ui/VideoThumb";
 import { api } from "@/lib/api";
 import { courseCard } from "@/lib/courses";
 import { popularSearches } from "@/lib/popular";
-import { categoryHref, courseHref, lessonHref, searchHref, sectionHref, topicHref } from "@/lib/links";
+import { categoryHref, courseHref, lessonHref, playHref, searchHref, topicHref } from "@/lib/links";
+import { SmartLink } from "@/components/ui/SmartLink";
 import type { Category, CourseProgress, CourseSummary, Overview, Stream, StreamDetail } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Home.module.css";
 
 interface HomeData {
-  overview: Overview;
+  overview: Overview | null;
   courses: CourseSummary[];
   progress: CourseProgress[];
   latest: StreamDetail | null;
@@ -73,7 +74,7 @@ export function Home() {
                 ))}
               </ul>
             </div>
-            <Stats overview={data?.overview} />
+            <Stats overview={data?.overview ?? undefined} />
           </div>
           <aside className={styles.continue}>
             {data ? <Continue courses={data.courses} progress={data.progress} /> : <ContinueSkeleton />}
@@ -138,7 +139,7 @@ export function Home() {
                         <span className={styles.recentTitle}>{s.title.replace(/\s*🔴 LIVE$/u, "")}</span>
                       </a>
                       <p className="t-mono c-2">
-                        {formatDate(s.publishedAt)} · {plural(s.sectionCount, "section")}
+                        {[formatDate(s.publishedAt), plural(s.sectionCount, "section")].filter(Boolean).join(" · ")}
                       </p>
                     </li>
                   ))}
@@ -256,7 +257,7 @@ function FirstVisit({ course }: { course?: CourseSummary }) {
       <p className="t-small c-2">Courses keep your place across streams. Search drops you on the exact minute. Both are free.</p>
       {course && (
         <Link href={courseHref(course.slug)} className={styles.firstCourse}>
-          <VideoThumb youtubeId={course.coverVideoId} size="md" className={styles.firstThumb} />
+          <VideoThumb youtubeId={course.coverVideoId} src={course.coverUrl} size="md" className={styles.firstThumb} />
           <span>
             <span className={styles.firstCourseTitle}>{course.title}</span>
             <span className="t-mono c-2">
@@ -296,7 +297,7 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
         aside={
           <span className="t-mono">
             {[
-              `streamed ${formatDate(stream.publishedAt)}`,
+              stream.publishedAt && `streamed ${formatDate(stream.publishedAt)}`,
               duration !== null && formatTimecode(duration),
               plural(stream.sections.length, "section"),
             ]
@@ -332,7 +333,7 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
                 end: s.endSeconds ?? duration,
                 title: s.title,
                 state: "unwatched",
-                href: sectionHref(s.id),
+                href: playHref(s),
               }))}
             />
             <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
@@ -347,13 +348,13 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
             <li key={s.id}>
               <Timecode
                 seconds={s.startSeconds}
-                href={sectionHref(s.id)}
+                href={playHref(s)}
                 label={s.title}
                 hours={hours}
               />
-              <Link href={sectionHref(s.id)} className={styles.momentTitle}>
+              <SmartLink href={playHref(s)} className={styles.momentTitle}>
                 {s.title}
-              </Link>
+              </SmartLink>
             </li>
           ))}
         </ul>

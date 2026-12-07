@@ -7,7 +7,7 @@ describe("sample search", () => {
     const result = await sampleApi.search({ q: "postgres connections" });
     expect(result.total).toBeGreaterThan(3);
     expect(result.hits[0]?.section.title).toBe("Why serverless runs Postgres out of connections");
-    expect(result.hits[0]?.quote.terms).toEqual(["postgre", "connection"]);
+    expect(result.hits[0]?.quote.parts.filter((p) => p.matched).map((p) => p.text)).toEqual(["connection", "Postgres"]);
     expect(result.topic?.slug).toBe("postgres");
     expect(result.streamCount).toBe(new Set(result.hits.map((h) => h.section.video.id)).size);
   });
@@ -23,7 +23,7 @@ describe("sample search", () => {
     expect(short.hits.every((h) => (sectionLength(h.section) ?? 0) < 600)).toBe(true);
 
     const recent = await sampleApi.search({ q: "postgres", time: "month" });
-    expect(recent.hits.every((h) => h.section.video.publishedAt >= "2026-11-05")).toBe(true);
+    expect(recent.hits.every((h) => (h.section.video.publishedAt ?? "") >= "2026-11-05")).toBe(true);
   });
 
   it("sorts newest and shortest first when asked", async () => {
@@ -34,6 +34,11 @@ describe("sample search", () => {
     const shortest = await sampleApi.search({ q: "postgres", sort: "shortest" });
     const lengths = shortest.hits.map((h) => (sectionLength(h.section) ?? 0));
     expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
+  });
+
+  it("never lets a pick match on its own", async () => {
+    const result = await sampleApi.search({ q: "a ?" }); // no word long enough to search for
+    expect(result.total).toBe(0);
   });
 
   it("offers close searches when nothing matches", async () => {

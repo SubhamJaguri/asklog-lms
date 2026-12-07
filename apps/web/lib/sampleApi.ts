@@ -16,7 +16,8 @@ import {
   watched,
 } from "./fixtures";
 import type { FixtureSection } from "./fixtures";
-import { sectionLength } from "./sections";
+import { highlight } from "@asklog-lms/design";
+import { newestFirst, sectionLength } from "./sections";
 import type { Api } from "./api";
 import type { LadderStep, SearchQuery, SearchResponse, Section, Stream, TopicDetail, TopicSummary } from "./types";
 
@@ -46,6 +47,8 @@ function score(s: FixtureSection, terms: string[]): number {
     if (found.length === 0) return 0;
     total += found.reduce((a, b) => a + b, 0);
   }
+  // A pick ranks higher among matches; it never makes a section match.
+  if (total === 0) return 0;
   return total + (s.isPick ? 2 : 0);
 }
 
@@ -81,21 +84,24 @@ function search({ q, level, length = "any", time = "any", sort = "best" }: Searc
         (!level || s.level === level) &&
         len >= min &&
         len < max &&
-        Date.parse(s.video.publishedAt) >= since
+        (since === -Infinity || Date.parse(s.video.publishedAt ?? "") >= since)
       );
     });
   scored.sort((a, b) => {
-    if (sort === "newest") return b.s.video.publishedAt.localeCompare(a.s.video.publishedAt);
+    if (sort === "newest") return newestFirst(a.s.video.publishedAt, b.s.video.publishedAt);
     if (sort === "shortest") return (sectionLength(a.s) ?? 0) - (sectionLength(b.s) ?? 0);
-    return b.score - a.score || b.s.video.publishedAt.localeCompare(a.s.video.publishedAt);
+    return b.score - a.score || newestFirst(a.s.video.publishedAt, b.s.video.publishedAt);
   });
   const hits = scored.map(({ s }) => ({
     section: stripLine(s),
-    quote: { at: s.line.at, text: s.line.text, terms },
+    quote: {
+      at: s.line.at,
+      parts: highlight(s.line.text, terms).map((p) => ({ text: p.text, matched: p.match })),
+    },
   }));
   const topicSlug = Object.values(topicRefs).find((t) => terms.some((w) => t.name.toLowerCase().startsWith(w)))?.slug;
   const topic = topicSlug ? summary(topicSlug) : undefined;
-  const course = topic ? courses.find((c) => c.slug === "postgres-in-production" && topic.category.slug === "databases") : undefined;
+  const course = topic ? courses.find((c) => c.slug === "postgres-in-production" && topic.category?.slug === "databases") : undefined;
   return {
     query: q,
     total: hits.length,
@@ -124,7 +130,7 @@ function topic(slug: string): TopicDetail | null {
   if (!base) return null;
   const covered = sections
     .filter((s) => s.topics.some((t) => t.slug === slug))
-    .sort((a, b) => b.video.publishedAt.localeCompare(a.video.publishedAt) || a.startSeconds - b.startSeconds);
+    .sort((a, b) => newestFirst(a.video.publishedAt, b.video.publishedAt) || a.startSeconds - b.startSeconds);
   const byStream = new Map<string, Stream>();
   for (const s of covered) {
     const known = byStream.get(s.video.id);
@@ -150,7 +156,7 @@ function topic(slug: string): TopicDetail | null {
   };
 }
 
-const allStreams = Object.values(streams).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+const allStreams = Object.values(streams).sort((a, b) => newestFirst(a.publishedAt, b.publishedAt));
 
 export const sampleApi: Api = {
   overview: async () => overview,

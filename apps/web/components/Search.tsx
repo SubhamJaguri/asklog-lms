@@ -12,7 +12,7 @@ import { SectionCard } from "@/components/ui/SectionCard";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { VideoThumb } from "@/components/ui/VideoThumb";
 import { api } from "@/lib/api";
-import { categoryHref, courseHref, searchHref, sectionHref, topicHref } from "@/lib/links";
+import { categoryHref, courseHref, playHref, searchHref, topicHref } from "@/lib/links";
 import { popularSearches } from "@/lib/popular";
 import type { LengthFilter, Level, SearchQuery, SearchResponse, SearchSort, TimeFilter } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
@@ -277,7 +277,7 @@ function Results({ data, count, filtered, onMore, onClearFilters }: ResultsProps
             <SectionCard
               section={section}
               quote={quote}
-              href={sectionHref(section.id)}
+              href={playHref(section)}
               streamHref={youtubeUrl(section.video.externalId)}
               topicHref={topicHref}
               pickLabel={data.topic && section.topics.some((t) => t.slug === data.topic?.slug) ? " for this topic" : ""}
@@ -314,7 +314,7 @@ function Suggestions({ items, topic }: { items: string[]; topic?: SearchResponse
           <Chip href={searchHref({ q })}>{q}</Chip>
         </li>
       ))}
-      {topic && (
+      {topic?.category && (
         <li>
           <Chip href={categoryHref(topic.category.slug)}>Topic: {topic.category.name}</Chip>
         </li>
@@ -348,7 +348,7 @@ function Sidebar({ data }: { data: SearchResponse }) {
       )}
       {data.course && (
         <Link href={courseHref(data.course.slug)} className={`${styles.card} ${styles.course}`}>
-          <VideoThumb youtubeId={data.course.coverVideoId} className={styles.courseCover} />
+          <VideoThumb youtubeId={data.course.coverVideoId} src={data.course.coverUrl} className={styles.courseCover} />
           <span className={styles.courseBody}>
             <span className={`${styles.eyebrow} t-eyebrow`}>Course</span>
             <span className={styles.courseTitle}>{data.course.title}</span>

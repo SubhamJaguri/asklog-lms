@@ -11,6 +11,7 @@ export function courseCard(course: CourseSummary, progress?: CourseProgress): Co
     title: course.title,
     summary: course.summary,
     coverYoutubeId: course.coverVideoId,
+    coverUrl: course.coverUrl,
     lessonCount: course.lessonCount,
     durationSeconds: course.durationSeconds,
     streamCount: course.streamCount,

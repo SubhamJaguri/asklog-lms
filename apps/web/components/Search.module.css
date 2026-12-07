@@ -282,7 +282,8 @@
     background: var(--surface);
   }
 
-  .phoneField :global(svg:first-child) {
+  /* The leading search icon only; the clear button keeps its own. */
+  .phoneField > :global(svg) {
     display: none;
   }
 

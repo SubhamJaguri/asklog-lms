@@ -28,8 +28,9 @@ export function formatLength(totalSeconds: number): string {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** Formats an ISO date as "23 Oct 2026", or "23 Oct" with `short`. */
-export function formatDate(iso: string, { short = false } = {}): string {
+/** Formats an ISO date as "23 Oct 2026", or "23 Oct" with `short`; nothing for an unknown date. */
+export function formatDate(iso: string | null, { short = false } = {}): string {
+  if (!iso) return "";
   const [y = 0, mo = 1, d = 1] = iso.slice(0, 10).split("-").map(Number);
   const day = `${d} ${MONTHS[mo - 1] ?? ""}`;
   return short ? day : `${day} ${y}`;

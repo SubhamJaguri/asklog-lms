@@ -5,6 +5,14 @@
  * pages never know which one they read.
  */
 import { createApiClient, type CallApi } from "@asklog-lms/contracts";
+import { toCategories, toCourse, toSearch, toStream, toTopic } from "./catalog";
+import type {
+  WireCoursesOutput,
+  WireSearchOutput,
+  WireTopicOutput,
+  WireTopicsOutput,
+  WireVideoOutput,
+} from "./catalogWire";
 import { sampleApi } from "./sampleApi";
 import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
 import type {
@@ -24,7 +32,8 @@ export interface Viewer {
 }
 
 export interface Api {
-  overview(): Promise<Overview>;
+  /** The headline counts, or null when the api does not offer them yet. */
+  overview(): Promise<Overview | null>;
   categories(): Promise<Category[]>;
   topic(slug: string): Promise<TopicDetail | null>;
   courses(): Promise<CourseSummary[]>;
@@ -38,6 +47,9 @@ export interface Api {
   /** Ids of the sections the signed-in learner has watched. */
   watched(): Promise<string[]>;
 }
+
+/** The most rows one catalog call returns (PAGE_SIZE_MAX in the catalog contract). */
+const PAGE_SIZE_MAX = 50;
 
 export const API_URL = SITE_API_URL.replace(/\/$/, "");
 
@@ -88,14 +100,40 @@ async function mine<T>(fn: string, empty: T): Promise<T> {
   }
 }
 
+/** A catalog read the api may not offer yet: absent (UNKNOWN_FUNCTION) reads as `empty`. */
+async function optional<T>(fn: string, input: object, empty: T): Promise<T> {
+  try {
+    return await call<T>(fn, input);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "UNKNOWN_FUNCTION") return empty;
+    throw error;
+  }
+}
+
 const rpcApi: Api = {
-  overview: () => call("catalog/stats"),
-  categories: () => call("catalog/topics"),
-  topic: (slug) => maybe("catalog/topic", { slug }),
-  courses: () => call("catalog/courses"),
-  streams: ({ limit }) => call("catalog/videos", { kind: "live", limit }),
-  stream: (id) => maybe("catalog/video", { id }),
-  search: (query) => call("catalog/search", query),
+  // Not in the catalog functions yet; until they are, home leaves out the
+  // counts and the stream lists.
+  overview: () => optional<Overview | null>("catalog/stats", {}, null),
+  streams: ({ limit }) => optional<Stream[]>("catalog/videos", { kind: "live", limit }, []),
+  categories: async () => toCategories(await call<WireTopicsOutput>("catalog/topics")),
+  topic: async (slug) => {
+    const out = await maybe<WireTopicOutput>("catalog/topic", { slug, limit: PAGE_SIZE_MAX });
+    return out && toTopic(out);
+  },
+  courses: async () => (await call<WireCoursesOutput>("catalog/courses")).courses.map(toCourse),
+  stream: async (id) => {
+    const out = await maybe<WireVideoOutput>("catalog/video", { id });
+    return out && toStream(out);
+  },
+  search: async (query) =>
+    toSearch(
+      query,
+      await call<WireSearchOutput>("catalog/search", {
+        query: query.q,
+        ...(query.level && { level: query.level }),
+        limit: PAGE_SIZE_MAX,
+      }),
+    ),
   viewer: () => mine<Viewer | null>("account/me", null),
   // One course's progress is progress/course; the list across courses is not offered yet.
   progress: () => mine<CourseProgress[]>("progress/courses", []),

@@ -41,6 +41,7 @@ describe("formatDate", () => {
     expect(formatDate("2026-10-23")).toBe("23 Oct 2026");
     expect(formatDate("2026-12-05T23:30:00Z")).toBe("5 Dec 2026");
     expect(formatDate("2026-11-25", { short: true })).toBe("25 Nov");
+    expect(formatDate(null)).toBe("");
   });
 });
 

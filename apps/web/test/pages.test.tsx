@@ -40,7 +40,11 @@ describe("Search", () => {
     render(<Search />);
     const results = await screen.findAllByRole("article");
     expect(results.length).toBe(5);
-    expect(within(results[0]!).getByRole("heading").textContent).toBe("Why serverless runs Postgres out of connections");
+    const first = within(results[0]!).getByRole("link", { name: /^Why serverless runs Postgres out of connections/ });
+    // Until the player ships, a section plays on YouTube from its start, in a new tab.
+    expect(first.getAttribute("href")).toBe("https://www.youtube.com/watch?v=pBhwsd6CHpM&t=8070s");
+    expect(first.getAttribute("target")).toBe("_blank");
+    expect(first.textContent).toContain("(opens in a new tab)");
     expect(screen.getByRole("button", { name: /more sections/ })).toBeTruthy();
   });
 

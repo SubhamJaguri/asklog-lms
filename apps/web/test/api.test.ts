@@ -25,18 +25,57 @@ describe("api client", () => {
     await expect(api.courses()).rejects.toMatchObject({ code: "unreachable" });
   });
 
-  it("posts each call to its procedure and reads the envelope's output", async () => {
-    const { api, fetch } = await withApi(() => ({ status: "ok", output: { query: "pg", total: 0, hits: [] } }));
-    const result = await api.search({ q: "pg", level: "advanced" });
-    expect(result.total).toBe(0);
+  it("posts a search as catalog/search's input and reads its results", async () => {
+    const section = {
+      id: "s1",
+      title: "Why serverless runs Postgres out of connections",
+      summary: null,
+      level: "intermediate",
+      startSeconds: 8070,
+      endSeconds: null,
+      isPick: true,
+      video: {
+        id: "v1",
+        externalId: "pBhwsd6CHpM",
+        kind: "live",
+        title: "Vibe coding | Opus 5.5",
+        publishedAt: "2026-10-23T12:00:00.000Z",
+        durationSeconds: 30083,
+        thumbnailUrl: null,
+      },
+      topics: [{ slug: "postgres", name: "Postgres" }],
+    };
+    const { api, fetch } = await withApi(() => ({
+      status: "ok",
+      output: {
+        results: [{ section, match: [{ text: "Postgres", matched: true }, { text: " runs out", matched: false }] }],
+        page: { limit: 50, offset: 0, hasMore: false },
+      },
+    }));
+    const result = await api.search({ q: "pg", level: "advanced", sort: "best" });
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("https://learn-api.example/catalog/search");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body as string)).toEqual({ q: "pg", level: "advanced" });
+    expect(JSON.parse(init.body as string)).toEqual({ query: "pg", level: "advanced", limit: 50 });
     expect(init.credentials).toBe("omit");
+    expect(result.total).toBe(1);
+    expect(result.hits[0]?.section.endSeconds).toBeNull();
+    expect(result.hits[0]?.quote).toEqual({
+      at: null,
+      parts: [
+        { text: "Postgres", matched: true },
+        { text: " runs out", matched: false },
+      ],
+    });
   });
 
-  it("reads not_found as no record", async () => {
+  it("reads home's stats and stream list as absent while the api does not offer them", async () => {
+    const { api } = await withApi(() => ({ status: "error", errorMessage: "No function", errorCode: "UNKNOWN_FUNCTION" }));
+    expect(await api.overview()).toBeNull();
+    expect(await api.streams({ limit: 5 })).toEqual([]);
+  });
+
+  it("reads NOT_FOUND as no record", async () => {
     const { api } = await withApi(() => ({ status: "error", errorMessage: "No such topic", errorCode: "NOT_FOUND" }));
     expect(await api.topic("nope")).toBeNull();
   });

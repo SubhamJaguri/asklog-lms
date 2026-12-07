@@ -38,8 +38,30 @@ describe("search engines", () => {
   it("names the site and its canonical address", () => {
     const meta = m.layout.metadata;
     expect(String(meta.metadataBase)).toBe(`${SITE}/`);
-    expect(meta.openGraph).toMatchObject({ siteName: "asklog learn", type: "website", url: "/" });
+    expect(meta.openGraph).toMatchObject({ siteName: "asklog learn", type: "website" });
     expect(meta.description).toMatch(/exact minute/);
+  });
+
+  it("gives each page its own address and none to the rest", async () => {
+    const [home, topics, courses, search, topic] = await Promise.all([
+      import("@/app/page"),
+      import("@/app/topics/page"),
+      import("@/app/courses/page"),
+      import("@/app/search/page"),
+      import("@/app/topic/page"),
+    ]);
+    expect(m.layout.metadata.alternates).toBeUndefined();
+    expect(m.layout.metadata.openGraph).not.toHaveProperty("url");
+    for (const [page, path] of [
+      [home, "/"],
+      [topics, "/topics"],
+      [courses, "/courses"],
+    ] as const) {
+      expect(page.metadata.alternates).toEqual({ canonical: path });
+      expect(page.metadata.openGraph).toMatchObject({ url: path });
+    }
+    expect(search.metadata.robots).toEqual({ index: false, follow: true });
+    expect(topic.metadata.alternates).toBeUndefined();
   });
 
   it("keeps error pages out of the index, and lets crawlers read that", () => {

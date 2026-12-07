@@ -9,7 +9,8 @@ export interface CourseCardData {
   slug: string;
   title: string;
   summary: string;
-  coverYoutubeId: string;
+  coverYoutubeId: string | null;
+  coverUrl?: string | null;
   lessonCount: number;
   durationSeconds: number | null;
   streamCount: number;
@@ -34,6 +35,7 @@ export function CourseCard({ course, href }: { course: CourseCardData; href: str
     <article className={styles.card}>
       <VideoThumb
         youtubeId={course.coverYoutubeId}
+        src={course.coverUrl}
         badge={[`${course.lessonCount} lessons`, course.durationSeconds && formatLength(course.durationSeconds)]
           .filter(Boolean)
           .join(" · ")}

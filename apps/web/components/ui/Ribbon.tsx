@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { SmartLink } from "./SmartLink";
 import { formatRange, formatTimecode } from "@asklog-lms/design";
 import type { LessonState, WatchState } from "@/lib/types";
 import styles from "./Ribbon.module.css";
@@ -84,14 +84,14 @@ export function SegmentRibbon({ duration, segments, ticks = false, noun = "Secti
                 </span>
               )}
               {seg.href ? (
-                <Link
+                <SmartLink
                   href={seg.href}
                   className={styles.hitbox}
                   aria-label={name}
                   aria-current={seg.state === "now" ? "true" : undefined}
                 >
                   {body}
-                </Link>
+                </SmartLink>
               ) : (
                 <span className={styles.hitbox} role="img" aria-label={name}>
                   {body}

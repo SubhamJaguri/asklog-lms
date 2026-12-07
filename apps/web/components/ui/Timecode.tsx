@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { SmartLink } from "./SmartLink";
 import { formatTimecode } from "@asklog-lms/design";
 import styles from "./Timecode.module.css";
 
@@ -15,12 +15,12 @@ interface TimecodeProps {
 export function Timecode({ seconds, href, label, hours }: TimecodeProps) {
   const time = formatTimecode(seconds, { hours });
   return (
-    <Link
+    <SmartLink
       href={href}
       className={`${styles.pill} hit`}
       aria-label={label ? `Play from ${time}: ${label}` : `Play from ${time}`}
     >
       {time}
-    </Link>
+    </SmartLink>
   );
 }

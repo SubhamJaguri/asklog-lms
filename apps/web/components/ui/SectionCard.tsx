@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { SmartLink } from "./SmartLink";
 import { formatDate, formatTimecode } from "@asklog-lms/design";
 import { sectionEnd, sectionLength, sectionRange } from "@/lib/sections";
 import type { Quote as QuoteData, Section } from "@/lib/types";
@@ -39,7 +39,7 @@ export function SectionCard({ section, quote, href, streamHref, topicHref, pickL
   const width = duration && end !== null ? ((end - section.startSeconds) / duration) * 100 : 0;
   return (
     <article className={styles.card}>
-      <Link href={href} className={styles.thumbLink} tabIndex={-1} aria-hidden="true">
+      <SmartLink href={href} className={styles.thumbLink} tabIndex={-1} aria-hidden="true">
         <VideoThumb
           youtubeId={video.externalId}
           badge={length === null ? undefined : formatTimecode(length)}
@@ -52,20 +52,21 @@ export function SectionCard({ section, quote, href, streamHref, topicHref, pickL
             </span>
           ) : null}
         </VideoThumb>
-      </Link>
+      </SmartLink>
       <div className={styles.body}>
         {section.isPick && <PickBadge suffix={pickLabel} />}
         <h3 className={`${styles.title} t-h3`}>
-          <Link href={href}>{section.title}</Link>
+          <SmartLink href={href}>{section.title}</SmartLink>
         </h3>
         <p className={`${styles.meta} ${styles.wide}`}>
           <span className={styles.stream}>{streamName(video.title)}</span>
-          <span className="t-mono c-3">{formatDate(video.publishedAt)}</span>
-          <Level level={section.level} />
+          {video.publishedAt && <span className="t-mono c-3">{formatDate(video.publishedAt)}</span>}
+          {section.level && <Level level={section.level} />}
         </p>
         <p className={`${styles.meta} ${styles.narrow}`}>
-          {video.kind === "live" ? `Stream, ${streamModels(video.title)}` : "YouTube"} ·{" "}
-          {formatDate(video.publishedAt, { short: true })}
+          {[video.kind === "live" ? `Stream, ${streamModels(video.title)}` : "YouTube", formatDate(video.publishedAt, { short: true })]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
         {quote && (
           <div className={styles.quote}>
@@ -96,9 +97,9 @@ export function SectionCard({ section, quote, href, streamHref, topicHref, pickL
               ))}
             </ul>
           )}
-          <Link href={streamHref} className={`${styles.whole} link hit`}>
+          <SmartLink href={streamHref} className={`${styles.whole} link hit`}>
             Whole stream
-          </Link>
+          </SmartLink>
         </div>
       </div>
     </article>

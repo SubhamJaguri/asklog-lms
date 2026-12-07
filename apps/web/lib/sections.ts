@@ -29,3 +29,8 @@ export function sectionRange(s: Section): string {
 export function longVideo(s: Section): boolean {
   return (s.video.durationSeconds ?? sectionEnd(s) ?? s.startSeconds) >= 3600;
 }
+
+/** Newest first by publish date; videos whose date is not known yet go last. */
+export function newestFirst(a: string | null, b: string | null): number {
+  return (b ?? "").localeCompare(a ?? "");
+}
