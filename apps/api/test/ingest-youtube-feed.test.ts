@@ -59,6 +59,52 @@ describe("parseFeed", () => {
   it("reads a feed with no videos", () => {
     expect(parseFeed("<feed><title>Empty</title></feed>")).toEqual({ title: "Empty", videos: [] });
   });
+
+  it("refuses anything that is not a complete channel feed", () => {
+    expect(() => parseFeed("<!doctype html><html><body>Before you continue to YouTube</body></html>")).toThrow("not a channel feed");
+    expect(() => parseFeed("")).toThrow("not a channel feed");
+    expect(() => parseFeed("<feed><title>A</title><entry><title>No id</title></entry></feed>")).toThrow(
+      "entry 1 is incomplete: yt:videoId, yt:channelId, published",
+    );
+    expect(() =>
+      parseFeed("<feed><title>A</title><entry><yt:videoId>a</yt:videoId><yt:channelId>UC</yt:channelId><title>T</title><published>soon</published></entry></feed>"),
+    ).toThrow("entry 1 is incomplete: published");
+  });
+});
+
+describe("YouTubeFeed.getChannel", () => {
+  const answering = (status: number, body: string, contentType = "text/xml") =>
+    new YouTubeFeed({ fetch: (async () => new Response(body, { status, headers: { "content-type": contentType } })) as typeof fetch });
+
+  it("reads the channel's feed", async () => {
+    const feed = await answering(200, FEED).getChannel("UCuSGmiNKS2yBPbCWfh3SG3w");
+    expect(feed.videos.map((v) => v.id)).toEqual(["mdafmzOEzWU", "1234567e890"]);
+  });
+
+  it("fails on a page that is not the feed, rather than report an empty channel", async () => {
+    await expect(answering(200, "<html><body>consent</body></html>", "text/html").getChannel("UCuSGmiNKS2yBPbCWfh3SG3w")).rejects.toThrow(
+      "not a channel feed",
+    );
+    await expect(answering(500, "").getChannel("UCuSGmiNKS2yBPbCWfh3SG3w")).rejects.toThrow("500");
+  });
+
+  it("fails on a feed that lists another channel's videos", async () => {
+    await expect(answering(200, FEED).getChannel("UCsomeoneelse")).rejects.toThrow("lists mdafmzOEzWU from UCuSGmiNKS2yBPbCWfh3SG3w");
+  });
+
+  it("gives up on a request that outlasts its deadline, body included", async () => {
+    const slow = (async (_url: string, init: RequestInit) => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("<feed>"));
+          init.signal!.addEventListener("abort", () => controller.error(init.signal!.reason));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await expect(new YouTubeFeed({ fetch: slow, timeoutMs: 20 }).getChannel("UCuSGmiNKS2yBPbCWfh3SG3w")).rejects.toThrow(/timeout|aborted/i);
+  });
 });
 
 describe("YouTubeFeed.embedStatus", () => {

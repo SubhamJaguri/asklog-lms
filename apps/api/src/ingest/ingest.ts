@@ -1,7 +1,13 @@
+import type { IngestRunKind, IngestRunTrigger, UnavailableReason } from "@asklog-lms/contracts";
 import { parseChapters, type ParsedChapter } from "./chapters.js";
-import { availability, type Availability, type UnavailableReason } from "./eligibility.js";
+import { availability, type Availability } from "./eligibility.js";
 import type { YouTubeClient, YouTubeVideo } from "./youtube/client.js";
-import type { EmbedStatus, YouTubeFeed } from "./youtube/feed.js";
+import { FEED_SIZE, type EmbedStatus, type YouTubeFeed } from "./youtube/feed.js";
+
+/** A run still going after this long is stopped and recorded as failed. */
+export const RUN_DEADLINE_MS = 10 * 60 * 1000;
+/** oEmbed checks in flight at once. */
+const EMBED_CHECKS_AT_ONCE = 4;
 
 /**
  * - `sync`: find the channel's videos and bring them up to date.
@@ -9,8 +15,8 @@ import type { EmbedStatus, YouTubeFeed } from "./youtube/feed.js";
  *   channel listing did not return (made private, deleted, or a course video
  *   from elsewhere), so lessons that can no longer play are flagged.
  */
-export type IngestKind = "sync" | "reconcile";
-export type IngestTrigger = "manual" | "nightly";
+export type IngestKind = IngestRunKind;
+export type IngestTrigger = IngestRunTrigger;
 
 /** What we know about a video. `null` means "unknown": keep what is stored. */
 export interface VideoSnapshot {
@@ -40,7 +46,7 @@ export interface IngestCounts {
 export interface IngestStore {
   upsertChannel(channel: { externalId: string; handle: string | null; title: string }): Promise<void>;
   /** Every stored video of the channel, and every video a course references. */
-  knownVideoIds(channelExternalId: string): Promise<string[]>;
+  knownVideos(channelExternalId: string): Promise<{ externalId: string; publishedAt: Date | null }[]>;
   /**
    * Inserts or updates a video, stamping it as seen at `at`. Leaves the
    * streamer's own fields (exclusion, playback confirmation) alone, and
@@ -70,6 +76,8 @@ export interface IngestContext {
   youtube: YouTubeClient | null;
   feed: YouTubeFeed;
   now?: () => Date;
+  /** Defaults to RUN_DEADLINE_MS. */
+  runDeadlineMs?: number;
 }
 
 export interface IngestRequest {
@@ -102,10 +110,15 @@ export async function runIngest(
 async function launch(context: IngestContext, request: IngestRequest) {
   const runId = await context.store.startRun(request);
   const counts: IngestCounts = { checked: 0, available: 0, unavailable: 0, sections: 0 };
+  const deadlineMs = context.runDeadlineMs ?? RUN_DEADLINE_MS;
+  // Every request listens to it, and the run stops between writes once it fires.
+  const signal = AbortSignal.timeout(deadlineMs);
   const done = (async () => {
     try {
-      await ingest(context, request.kind, counts);
-    } catch (error) {
+      if (context.youtube) await ingestFromApi(context, context.youtube, request.kind, counts, signal);
+      else await ingestFromFeed(context, request.kind, counts, signal);
+    } catch (caught) {
+      const error = signal.aborted ? new Error(`Run stopped at its ${deadlineMs / 1000} s deadline`, { cause: caught }) : caught;
       await context.store.finishRun(runId, { counts, error: errorMessage(error) });
       throw error;
     }
@@ -115,32 +128,33 @@ async function launch(context: IngestContext, request: IngestRequest) {
   return { runId, done };
 }
 
-async function ingest(context: IngestContext, kind: IngestKind, counts: IngestCounts): Promise<void> {
-  if (context.youtube) await ingestFromApi(context, context.youtube, kind, counts);
-  else await ingestFromFeed(context, kind, counts);
-}
-
 async function ingestFromApi(
   context: IngestContext,
   youtube: YouTubeClient,
   kind: IngestKind,
   counts: IngestCounts,
+  signal: AbortSignal,
 ): Promise<void> {
-  const { store, channelId } = context;
+  const { store, channelId, feed } = context;
   const now = context.now ?? (() => new Date());
 
-  const channel = await youtube.getChannel(channelId);
+  const channel = await youtube.getChannel(channelId, signal);
+  signal.throwIfAborted();
   await store.upsertChannel({ externalId: channel.id, handle: channel.handle, title: channel.title });
 
-  const ids = new Set(await youtube.listPlaylistVideoIds(channel.uploadsPlaylistId));
-  if (kind === "reconcile") for (const id of await store.knownVideoIds(channel.id)) ids.add(id);
+  const ids = new Set(await youtube.listPlaylistVideoIds(channel.uploadsPlaylistId, signal));
+  if (kind === "reconcile") for (const video of await store.knownVideos(channel.id)) ids.add(video.externalId);
 
-  const found = new Map((await youtube.getVideos([...ids])).map((video) => [video.id, video]));
-  for (const id of ids) {
-    const video = found.get(id);
-    let status = availability(video, channel.id);
+  const found = new Map((await youtube.getVideos([...ids], signal)).map((video) => [video.id, video]));
+  const statuses = await mapLimit([...ids], EMBED_CHECKS_AT_ONCE, async (id) => {
+    const status = availability(found.get(id), channel.id);
     // The API's word on embedding, checked against the embed endpoint itself.
-    if (status.available) status = fromEmbedStatus(await context.feed.embedStatus(id));
+    return status.available ? fromEmbedStatus(await feed.embedStatus(id, signal)) : status;
+  });
+  for (const [i, id] of [...ids].entries()) {
+    signal.throwIfAborted();
+    const video = found.get(id);
+    const status = statuses[i]!;
     counts.checked++;
     count(counts, status);
     if (!video) {
@@ -157,24 +171,31 @@ async function ingestFromApi(
 }
 
 /**
- * The key-free first pass: the feed's newest 15 videos, checked with oEmbed.
- * The feed gives no duration, so each video's last chapter section has no
- * end (it plays to the video's end) until a length is known.
+ * The key-free first pass: the feed's newest FEED_SIZE videos, checked with
+ * oEmbed. The feed gives no duration, so each video's last chapter section
+ * has no end (it plays to the video's end) until a length is known.
+ *
+ * Reconcile rechecks stored videos the feed no longer lists. oEmbed answers
+ * the same for public and unlisted videos, so only the feed proves a video
+ * public, and only within its window: a video published since the feed's
+ * oldest entry (or any video, when the feed lists the whole channel) that is
+ * missing from it is not public. An older one cannot be checked without the
+ * Data API; it keeps its state unless oEmbed reports it gone.
  */
-async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: IngestCounts): Promise<void> {
+async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: IngestCounts, signal: AbortSignal): Promise<void> {
   const { store, channelId, feed } = context;
   const now = context.now ?? (() => new Date());
 
-  const channel = await feed.getChannel(channelId);
+  const channel = await feed.getChannel(channelId, signal);
+  signal.throwIfAborted();
   await store.upsertChannel({ externalId: channelId, handle: null, title: channel.title });
 
-  const listed = new Set<string>();
-  for (const video of channel.videos) {
-    listed.add(video.id);
-    const status =
-      video.channelId === channelId
-        ? fromEmbedStatus(await feed.embedStatus(video.id))
-        : ({ available: false, reason: "other_channel" } as const);
+  const statuses = await mapLimit(channel.videos, EMBED_CHECKS_AT_ONCE, async (video) =>
+    fromEmbedStatus(await feed.embedStatus(video.id, signal)),
+  );
+  for (const [i, video] of channel.videos.entries()) {
+    signal.throwIfAborted();
+    const status = statuses[i]!;
     counts.checked++;
     count(counts, status);
     await store.saveVideo(
@@ -199,15 +220,34 @@ async function ingestFromFeed(context: IngestContext, kind: IngestKind, counts: 
   }
 
   if (kind !== "reconcile") return;
-  for (const id of await store.knownVideoIds(channelId)) {
-    if (listed.has(id)) continue;
-    // oEmbed cannot tell public from unlisted, so a video it can still embed
-    // keeps its stored state; only losses are recorded.
-    const status = fromEmbedStatus(await feed.embedStatus(id));
+  const listed = new Set(channel.videos.map((video) => video.id));
+  const windowStart =
+    channel.videos.length < FEED_SIZE ? -Infinity : Math.min(...channel.videos.map((video) => video.publishedAt.getTime()));
+  const missing = (await store.knownVideos(channelId)).filter((video) => !listed.has(video.externalId));
+  const embeds = await mapLimit(missing, EMBED_CHECKS_AT_ONCE, (video) => feed.embedStatus(video.externalId, signal));
+  for (const [i, video] of missing.entries()) {
+    signal.throwIfAborted();
+    let status = fromEmbedStatus(embeds[i]!);
+    const inWindow = video.publishedAt !== null && video.publishedAt.getTime() >= windowStart;
+    if (status.available && inWindow) status = { available: false, reason: "unlisted" };
     counts.checked++;
     count(counts, status);
-    if (!status.available) await store.markUnavailable(id, status.reason, now());
+    if (!status.available) await store.markUnavailable(video.externalId, status.reason, now());
   }
+}
+
+/** `work` over `items`, at most `limit` at a time; results in input order. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await work(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 function snapshot(video: YouTubeVideo, status: Availability): VideoSnapshot {

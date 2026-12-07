@@ -74,7 +74,7 @@ describe("parseChapters", () => {
     expect(parseChapters(description, 300).map((c) => c.title)).toEqual(["A", "B", "C"]);
   });
 
-  it("returns nothing without a known length", () => {
+  it("returns nothing for a length that is given but not a positive number", () => {
     const description = "0:00 Intro\n1:00 Setup\n2:00 Deploy";
     for (const length of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
       expect(parseChapters(description, length)).toEqual([]);

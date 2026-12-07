@@ -15,6 +15,10 @@ export type EmbedStatus = "embeddable" | "not_embeddable" | "removed";
 
 const FEED_URL = "https://www.youtube.com/feeds/videos.xml";
 const OEMBED_URL = "https://www.youtube.com/oembed";
+/** The feed lists at most this many of a channel's newest videos. */
+export const FEED_SIZE = 15;
+/** How long one request may take, reading its body included. */
+export const REQUEST_TIMEOUT_MS = 15_000;
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -33,16 +37,26 @@ const parser = new XMLParser({
  */
 export class YouTubeFeed {
   readonly #fetch: typeof fetch;
+  readonly #timeoutMs: number;
 
-  constructor(options: { fetch?: typeof fetch } = {}) {
+  constructor(options: { fetch?: typeof fetch; timeoutMs?: number } = {}) {
     this.#fetch = options.fetch ?? fetch;
+    this.#timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   }
 
-  /** The channel's title and newest videos (up to 15), newest first. */
-  async getChannel(channelId: string): Promise<Feed> {
-    const response = await this.#fetch(`${FEED_URL}?${new URLSearchParams({ channel_id: channelId })}`);
+  /**
+   * The channel's title and newest videos (up to FEED_SIZE), newest first.
+   * Anything but a YouTube feed for that channel is an error, never an empty
+   * channel.
+   */
+  async getChannel(channelId: string, signal?: AbortSignal): Promise<Feed> {
+    const url = `${FEED_URL}?${new URLSearchParams({ channel_id: channelId })}`;
+    const response = await this.#fetch(url, { signal: this.#signal(signal) });
     if (!response.ok) throw new Error(`YouTube feed for ${channelId}: ${response.status}`);
-    return parseFeed(await response.text());
+    const feed = parseFeed(await response.text());
+    const stranger = feed.videos.find((video) => video.channelId !== channelId);
+    if (stranger) throw new Error(`YouTube feed for ${channelId} lists ${stranger.id} from ${stranger.channelId}`);
+    return feed;
   }
 
   /**
@@ -50,9 +64,11 @@ export class YouTubeFeed {
    * it can, 401 when the owner turned embedding off, 403 when it is private,
    * 400 or 404 when it does not exist.
    */
-  async embedStatus(videoId: string): Promise<EmbedStatus> {
+  async embedStatus(videoId: string, signal?: AbortSignal): Promise<EmbedStatus> {
     const params = new URLSearchParams({ format: "json", url: `https://www.youtube.com/watch?v=${videoId}` });
-    const response = await this.#fetch(`${OEMBED_URL}?${params}`);
+    const response = await this.#fetch(`${OEMBED_URL}?${params}`, { signal: this.#signal(signal) });
+    // Only the status matters; the body is not read.
+    await response.body?.cancel();
     switch (response.status) {
       case 200:
         return "embeddable";
@@ -66,6 +82,12 @@ export class YouTubeFeed {
         throw new Error(`YouTube oEmbed for ${videoId}: ${response.status}`);
     }
   }
+
+  /** This request's deadline, and the run's when there is one. */
+  #signal(run: AbortSignal | undefined): AbortSignal {
+    const own = AbortSignal.timeout(this.#timeoutMs);
+    return run ? AbortSignal.any([own, run]) : own;
+  }
 }
 
 export interface Feed {
@@ -73,9 +95,24 @@ export interface Feed {
   videos: FeedVideo[];
 }
 
+/** A YouTube channel feed's title and entries. Throws for any other document. */
 export function parseFeed(xml: string): Feed {
-  const document = parser.parse(xml) as { feed?: { title?: string; entry?: FeedEntry[] } };
-  const videos = (document.feed?.entry ?? []).map((entry) => ({
+  let document: { feed?: { title?: unknown; entry?: Partial<FeedEntry>[] } };
+  try {
+    document = parser.parse(xml) as typeof document;
+  } catch (error) {
+    throw new Error("The YouTube feed is not XML", { cause: error });
+  }
+  const feed = document.feed;
+  if (!feed || typeof feed.title !== "string") throw new Error("The YouTube feed is not a channel feed");
+  const entries = (feed.entry ?? []).map((entry, i) => {
+    const missing = (["yt:videoId", "yt:channelId", "title", "published"] as const).filter((key) => typeof entry[key] !== "string");
+    if (missing.length > 0 || Number.isNaN(Date.parse(entry.published!))) {
+      throw new Error(`The YouTube feed's entry ${i + 1} is incomplete: ${missing.join(", ") || "published"}`);
+    }
+    return entry as FeedEntry;
+  });
+  const videos = entries.map((entry) => ({
     id: entry["yt:videoId"],
     channelId: entry["yt:channelId"],
     title: entry.title,
@@ -83,7 +120,7 @@ export function parseFeed(xml: string): Feed {
     publishedAt: new Date(entry.published),
     thumbnailUrl: entry["media:group"]?.["media:thumbnail"]?.["@_url"] ?? null,
   }));
-  return { title: document.feed?.title ?? "", videos };
+  return { title: feed.title, videos };
 }
 
 interface FeedEntry {

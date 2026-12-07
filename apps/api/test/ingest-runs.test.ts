@@ -3,9 +3,9 @@
  * reconcile with the Data API and with the key-free RSS feed, idempotency,
  * and how a run is recorded, including when it fails.
  */
+import type { UnavailableReason } from "@asklog-lms/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { ParsedChapter } from "../src/ingest/chapters.js";
-import type { UnavailableReason } from "../src/ingest/eligibility.js";
 import {
   runIngest,
   startIngestRun,
@@ -15,7 +15,7 @@ import {
   type VideoSnapshot,
 } from "../src/ingest/ingest.js";
 import type { YouTubeClient, YouTubeVideo } from "../src/ingest/youtube/client.js";
-import type { EmbedStatus, FeedVideo, YouTubeFeed } from "../src/ingest/youtube/feed.js";
+import { FEED_SIZE, type EmbedStatus, type FeedVideo, type YouTubeFeed } from "../src/ingest/youtube/feed.js";
 
 const CHANNEL = "UCchannel";
 const NOW = new Date("2026-12-07T03:00:00Z");
@@ -32,8 +32,11 @@ class MemoryStore implements IngestStore {
   async upsertChannel(channel: { externalId: string; handle: string | null; title: string }) {
     this.channels.set(channel.externalId, { handle: channel.handle, title: channel.title });
   }
-  async knownVideoIds() {
-    return [...new Set([...this.videos.keys(), ...this.courseVideoIds])];
+  async knownVideos() {
+    return [
+      ...[...this.videos.values()].map((v) => ({ externalId: v.externalId, publishedAt: v.publishedAt })),
+      ...this.courseVideoIds.filter((id) => !this.videos.has(id)).map((id) => ({ externalId: id, publishedAt: null })),
+    ];
   }
   async saveVideo(_channel: string, video: VideoSnapshot, at: Date) {
     const stored = this.videos.get(video.externalId);
@@ -197,14 +200,17 @@ describe("ingest with the Data API", () => {
 });
 
 describe("ingest from the RSS feed (no API key)", () => {
-  const feedVideo = (id: string): FeedVideo => ({
+  const feedVideo = (id: string, publishedAt = new Date("2026-12-01T18:00:00Z")): FeedVideo => ({
     id,
     channelId: CHANNEL,
     title: `Stream ${id}`,
     description: "0:00 Intro\n5:00 Setup\n20:00 Deploy",
-    publishedAt: new Date("2026-12-01T18:00:00Z"),
+    publishedAt,
     thumbnailUrl: null,
   });
+  /** A full feed: the channel's FEED_SIZE newest videos, one a day back from Dec 1. */
+  const fullFeed = (prefix: string) =>
+    Array.from({ length: FEED_SIZE }, (_, i) => feedVideo(`${prefix}${i}`, new Date(Date.UTC(2026, 11, 1 - i, 18))));
 
   it("stores the feed's videos with oEmbed's verdict, and open-ended last chapters", async () => {
     const store = new MemoryStore();
@@ -239,11 +245,29 @@ describe("ingest from the RSS feed (no API key)", () => {
     const store = new MemoryStore();
     await runIngest(context(store, null, fakeFeed([feedVideo("a"), feedVideo("b"), feedVideo("c")])), manualSync);
 
+    // The feed lists the whole channel (fewer than FEED_SIZE videos), so a
+    // video missing from it is not public, even when oEmbed still plays it.
     const later = fakeFeed([feedVideo("a")], { b: "removed", c: "embeddable" });
     await runIngest(context(store, null, later), nightly);
 
     expect(store.videos.get("b")?.availability).toEqual({ available: false, reason: "removed" });
-    expect(store.videos.get("c")?.availability).toEqual({ available: true, confirmed: false });
+    expect(store.videos.get("c")?.availability).toEqual({ available: false, reason: "unlisted" });
+  });
+
+  it("reconcile treats a video missing from the feed's window as not public, and leaves older ones", async () => {
+    const store = new MemoryStore();
+    // Stored earlier: one inside today's window (Nov 20 .. Dec 1), one older.
+    await runIngest(
+      context(store, null, fakeFeed([feedVideo("inside", new Date("2026-11-25T18:00:00Z")), feedVideo("older", new Date("2026-11-01T18:00:00Z"))])),
+      manualSync,
+    );
+
+    // Both are gone from a full feed, and oEmbed still embeds both.
+    await runIngest(context(store, null, fakeFeed(fullFeed("new"))), nightly);
+
+    expect(store.videos.get("inside")?.availability).toEqual({ available: false, reason: "unlisted" });
+    // Older than the feed reaches: nothing proves it is not public.
+    expect(store.videos.get("older")?.availability).toEqual({ available: true, confirmed: false });
   });
 });
 
@@ -296,5 +320,45 @@ describe("runs", () => {
     await vi.waitFor(() => expect(store.runs[0]?.finished).toBeDefined());
 
     expect(store.runs[0]?.finished?.error).toBe("down");
+  });
+
+  it("stops a run at its deadline, records why, and frees the slot for the next one", async () => {
+    const store = new MemoryStore();
+    const hanging = {
+      getChannel: async () => ({ title: "Asklog", videos: [{ id: "a", channelId: CHANNEL, title: "A", description: "", publishedAt: NOW, thumbnailUrl: null }] }),
+      // Never answers; gives up only when the run's signal fires.
+      embedStatus: (_id: string, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    } as unknown as YouTubeFeed;
+
+    await expect(runIngest({ ...context(store, null, hanging), runDeadlineMs: 50 }, nightly)).rejects.toThrow("deadline");
+
+    expect(store.runs[0]?.finished).toEqual({
+      counts: { checked: 0, available: 0, unavailable: 0, sections: 0 },
+      error: "Run stopped at its 0.05 s deadline",
+    });
+    await expect(runIngest(context(store, null, fakeFeed([])), manualSync)).resolves.toMatchObject({ runId: "run-2" });
+  });
+
+  it("checks at most four embeds at a time", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const feed = {
+      getChannel: async () => ({
+        title: "Asklog",
+        videos: Array.from({ length: 10 }, (_, i) => ({ id: `v${i}`, channelId: CHANNEL, title: "V", description: "", publishedAt: NOW, thumbnailUrl: null })),
+      }),
+      embedStatus: async () => {
+        most = Math.max(most, ++inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight--;
+        return "embeddable";
+      },
+    } as unknown as YouTubeFeed;
+
+    const { counts } = await runIngest(context(new MemoryStore(), null, feed), manualSync);
+
+    expect(counts.checked).toBe(10);
+    expect(most).toBe(4);
   });
 });

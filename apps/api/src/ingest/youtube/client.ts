@@ -4,6 +4,8 @@ const API_BASE = "https://www.googleapis.com/youtube/v3";
 // The most ids or results the API returns per call.
 const PAGE_SIZE = 50;
 const RETRIES = 3;
+/** How long one request may take, reading its body included. */
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export type PrivacyStatus = "public" | "unlisted" | "private";
 
@@ -51,6 +53,8 @@ export interface YouTubeClientOptions {
   fetch?: typeof fetch;
   /** Waits between retries; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** How long one request may take, reading its body included. */
+  timeoutMs?: number;
 }
 
 /**
@@ -65,21 +69,23 @@ export class YouTubeClient {
   readonly #apiKey: string;
   readonly #fetch: typeof fetch;
   readonly #sleep: (ms: number) => Promise<void>;
+  readonly #timeoutMs: number;
 
   constructor(options: YouTubeClientOptions) {
     if (!options.apiKey) throw new Error("YouTube API key is empty");
     this.#apiKey = options.apiKey;
     this.#fetch = options.fetch ?? fetch;
     this.#sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.#timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   }
 
   /** Looks a channel up by its handle ("@asklogai") or its id ("UC..."). */
-  async getChannel(handleOrId: string): Promise<YouTubeChannel> {
+  async getChannel(handleOrId: string, signal?: AbortSignal): Promise<YouTubeChannel> {
     const params: Record<string, string> = { part: "snippet,contentDetails" };
     if (handleOrId.startsWith("@")) params.forHandle = handleOrId;
     else params.id = handleOrId;
 
-    const body = (await this.#get("channels", params)) as ChannelListResponse;
+    const body = (await this.#get("channels", params, signal)) as ChannelListResponse;
     const channel = body.items?.[0];
     if (!channel) throw new YouTubeApiError(404, "channelNotFound", `No YouTube channel ${handleOrId}`);
     return {
@@ -91,7 +97,7 @@ export class YouTubeClient {
   }
 
   /** Every video id in a playlist, newest first for an uploads playlist. */
-  async listPlaylistVideoIds(playlistId: string): Promise<string[]> {
+  async listPlaylistVideoIds(playlistId: string, signal?: AbortSignal): Promise<string[]> {
     const ids: string[] = [];
     let pageToken: string | undefined;
     do {
@@ -101,7 +107,7 @@ export class YouTubeClient {
         maxResults: String(PAGE_SIZE),
       };
       if (pageToken) params.pageToken = pageToken;
-      const body = (await this.#get("playlistItems", params)) as PlaylistItemListResponse;
+      const body = (await this.#get("playlistItems", params, signal)) as PlaylistItemListResponse;
       for (const item of body.items ?? []) ids.push(item.contentDetails.videoId);
       pageToken = body.nextPageToken;
     } while (pageToken);
@@ -112,29 +118,33 @@ export class YouTubeClient {
    * The videos with these ids that an API key can see: public and unlisted
    * ones. A private or deleted video is simply absent from the result.
    */
-  async getVideos(ids: readonly string[]): Promise<YouTubeVideo[]> {
+  async getVideos(ids: readonly string[], signal?: AbortSignal): Promise<YouTubeVideo[]> {
     const videos: YouTubeVideo[] = [];
     for (let i = 0; i < ids.length; i += PAGE_SIZE) {
       const body = (await this.#get("videos", {
         part: "snippet,contentDetails,status,liveStreamingDetails",
         id: ids.slice(i, i + PAGE_SIZE).join(","),
         maxResults: String(PAGE_SIZE),
-      })) as VideoListResponse;
+      }, signal)) as VideoListResponse;
       for (const item of body.items ?? []) videos.push(toVideo(item));
     }
     return videos;
   }
 
-  async #get(resource: string, params: Record<string, string>): Promise<unknown> {
+  async #get(resource: string, params: Record<string, string>, run?: AbortSignal): Promise<unknown> {
     const url = `${API_BASE}/${resource}?${new URLSearchParams(params)}`;
     for (let attempt = 0; ; attempt++) {
+      const own = AbortSignal.timeout(this.#timeoutMs);
+      const signal = run ? AbortSignal.any([own, run]) : own;
       let response: Response;
       try {
         response = await this.#fetch(url, {
           headers: { "X-Goog-Api-Key": this.#apiKey, Accept: "application/json" },
+          signal,
         });
       } catch (error) {
-        if (attempt < RETRIES) {
+        // A slow request is retried; a run out of time is not.
+        if (attempt < RETRIES && !run?.aborted) {
           await this.#sleep(backoff(attempt));
           continue;
         }
