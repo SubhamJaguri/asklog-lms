@@ -4,12 +4,12 @@ import { eq, like, or } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/app.js";
-import { applyAdminEmails, authRouter, webCors } from "../src/auth/index.js";
+import { applyAdminEmails, authRouter, authRuntime, webCors } from "../src/auth/index.js";
 import { getSessionUser, requireAdmin, requireUser } from "../src/auth/session.js";
 import type { AnyApiFunction } from "../src/core/types.js";
 import { unsentSignInEmails } from "../src/auth/email.js";
 import { db } from "../src/db/client.js";
-import { users, verifications } from "../src/db/schema.js";
+import { accounts, users, verifications } from "../src/db/schema.js";
 import { useTestDatabase } from "./helpers/database.js";
 
 const WEB = "http://localhost:5020";
@@ -59,6 +59,32 @@ afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
+/**
+ * GitHub, as the api's GitHub sign-in sees it: the token exchange and the
+ * profile and email lookups answer for `githubUser`; every other request
+ * (the tests' own, to the api) goes out as usual.
+ */
+let githubUser: { id: number; email: string; verified: boolean } | undefined;
+const realFetch = globalThis.fetch;
+beforeAll(() => {
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith("https://github.com/login/oauth/access_token")) {
+      return Response.json({ access_token: "gh-access-token", token_type: "bearer", scope: "read:user,user:email" });
+    }
+    if (url === "https://api.github.com/user") {
+      return Response.json({ id: githubUser!.id, login: "learner", name: "GitHub Learner", email: null, avatar_url: null });
+    }
+    if (url === "https://api.github.com/user/emails") {
+      return Response.json([{ email: githubUser!.email, primary: true, verified: githubUser!.verified }]);
+    }
+    return realFetch(input, init);
+  };
+});
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
+
 // Each request comes from its own address unless it names one, so the
 // per-address limit only applies where a test means it to.
 let nextIp = 1;
@@ -97,6 +123,12 @@ async function signIn(email: string): Promise<string> {
   expect((await requestLink(email)).status).toBe(200);
   const link = linkFor(email);
   return cookieHeader(await call(link.pathname + link.search));
+}
+
+/** The ADMIN_EMAILS account's session, signed in once: each sign-in spends one of the address's emails. */
+let streamer: Promise<string> | undefined;
+function streamerCookie(): Promise<string> {
+  return (streamer ??= signIn("streamer@example.com"));
 }
 
 describe("sign-in by email", () => {
@@ -200,9 +232,35 @@ describe("sessions and guards", () => {
   });
 
   it("makes ADMIN_EMAILS admins when they sign up", async () => {
-    const cookie = await signIn("streamer@example.com");
+    const cookie = await streamerCookie();
     expect(await (await call("/me", { headers: { cookie } })).json()).toMatchObject({ role: "admin" });
     expect((await call("/admin-only", { headers: { cookie } })).status).toBe(200);
+  });
+
+  it("takes ADMIN_EMAILS out of effect at once, before the stored role changes", async () => {
+    const cookie = await streamerCookie();
+    const { config } = authRuntime();
+    const listed = config.adminEmails;
+    config.adminEmails = [];
+    try {
+      expect((await call("/admin-only", { headers: { cookie } })).status).toBe(403);
+    } finally {
+      config.adminEmails = listed;
+    }
+    expect((await call("/admin-only", { headers: { cookie } })).status).toBe(200);
+  });
+
+  it("makes no one an admin by an address that is not verified", async () => {
+    const cookie = await streamerCookie();
+    await db().update(users).set({ emailVerified: false }).where(eq(users.email, "streamer@example.com"));
+    try {
+      expect(await (await call("/me", { headers: { cookie } })).json()).toMatchObject({ role: "learner" });
+      await applyAdminEmails();
+      const [row] = await db().select({ role: users.role }).from(users).where(eq(users.email, "streamer@example.com"));
+      expect(row!.role).toBe("learner");
+    } finally {
+      await db().update(users).set({ emailVerified: true, role: "admin" }).where(eq(users.email, "streamer@example.com"));
+    }
   });
 
   it("applies ADMIN_EMAILS to existing accounts at start-up", async () => {
@@ -239,7 +297,7 @@ describe("api functions", () => {
   });
 
   it("run as admin for ADMIN_EMAILS", async () => {
-    const cookie = await signIn("streamer@example.com");
+    const cookie = await streamerCookie();
     expect(await (await callFunction("test/admin-only", cookie)).json()).toMatchObject({
       status: "ok",
       output: { role: "admin" },
@@ -253,6 +311,76 @@ describe("api functions", () => {
     });
     expect(preflight.headers.get("access-control-allow-origin")).toBe(WEB);
     expect(preflight.headers.get("access-control-allow-credentials")).toBe("true");
+  });
+});
+
+/** Signs in with GitHub as `user`, through the api's real callback, and returns the callback's answer. */
+async function signInWithGitHub(user: { id: number; email: string; verified: boolean }): Promise<Response> {
+  githubUser = user;
+  const start = await call("/auth/sign-in/social", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ provider: "github", callbackURL: `${WEB}/courses`, errorCallbackURL: `${WEB}/sign-in` }),
+  });
+  expect(start.status).toBe(200);
+  const state = new URL(((await start.json()) as { url: string }).url).searchParams.get("state");
+  return call(`/auth/callback/github?code=one-time-code&state=${state}`, { headers: { cookie: cookieHeader(start) } });
+}
+
+async function accountsOf(email: string) {
+  return db()
+    .select({ providerId: accounts.providerId, accessToken: accounts.accessToken, idToken: accounts.idToken })
+    .from(accounts)
+    .innerJoin(users, eq(users.id, accounts.userId))
+    .where(eq(users.email, email));
+}
+
+describe("GitHub sign-in", () => {
+  it("makes an account for an address GitHub has verified", async () => {
+    const callback = await signInWithGitHub({ id: 101, email: "new-gh@example.com", verified: true });
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("location")).toBe(`${WEB}/courses`);
+    const me = await call("/me", { headers: { cookie: cookieHeader(callback) } });
+    expect(await me.json()).toMatchObject({ email: "new-gh@example.com", role: "learner" });
+  });
+
+  it("makes no account for an address GitHub has not verified", async () => {
+    const callback = await signInWithGitHub({ id: 102, email: "unverified-gh@example.com", verified: false });
+    expect(callback.headers.get("location")).toMatch(/^http:\/\/localhost:5020\/sign-in\?error=email_not_verified/);
+    expect(await db().select().from(users).where(eq(users.email, "unverified-gh@example.com"))).toEqual([]);
+  });
+
+  it("does not join an unverified GitHub address to the account that owns it", async () => {
+    await signIn("owner@example.com");
+    const callback = await signInWithGitHub({ id: 103, email: "owner@example.com", verified: false });
+    expect(callback.headers.get("location")).toMatch(/error=account_not_linked/);
+    expect((await accountsOf("owner@example.com")).map((a) => a.providerId)).not.toContain("github");
+  });
+
+  it("joins a verified GitHub address to the same account, keeping its tokens encrypted and no ID token", async () => {
+    await signIn("both@example.com");
+    const callback = await signInWithGitHub({ id: 104, email: "both@example.com", verified: true });
+    expect(callback.headers.get("location")).toBe(`${WEB}/courses`);
+    const github = (await accountsOf("both@example.com")).find((a) => a.providerId === "github");
+    expect(github).toBeDefined();
+    expect(github!.accessToken).not.toContain("gh-access-token");
+    expect(github!.idToken).toBeNull();
+  });
+
+  it("stores no provider ID token", async () => {
+    const context = await authRuntime().auth!.$context;
+    const [user] = await db().select({ id: users.id }).from(users).where(eq(users.email, "both@example.com"));
+    const created = await context.internalAdapter.createAccount({
+      userId: user!.id,
+      providerId: "google",
+      accountId: "google-1",
+      idToken: "header.payload.signature",
+    });
+    const updated = await context.internalAdapter.updateAccount(created.id, { idToken: "header.payload.signature" });
+    expect(created.idToken ?? null).toBeNull();
+    expect(updated?.idToken ?? null).toBeNull();
+    const [stored] = await db().select({ idToken: accounts.idToken }).from(accounts).where(eq(accounts.id, created.id));
+    expect(stored!.idToken).toBeNull();
   });
 });
 

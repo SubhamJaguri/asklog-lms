@@ -11,7 +11,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink } from "better-auth/plugins/magic-link";
-import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { accounts, rateLimits, sessions, users, verifications } from "../db/schema.js";
 import type { AuthConfig } from "./config.js";
@@ -49,14 +49,28 @@ async function consumeEmailQuota(db: Db, email: string): Promise<boolean> {
   return (row?.count ?? Infinity) <= MAGIC_LINKS_PER_EMAIL;
 }
 
-/** Makes the configured addresses admins and every other admin a learner again. */
+/**
+ * Whether an account is an admin: its address is in ADMIN_EMAILS and proven
+ * to be the account's own. Session lookups decide with this on every request
+ * (./session.ts), so the stored role never grants anything by itself.
+ */
+export function isAdmin(user: { email: string; emailVerified: boolean }, adminEmails: string[]): boolean {
+  return user.emailVerified && adminEmails.includes(user.email.toLowerCase());
+}
+
+/**
+ * Brings the stored `users.role` in line with ADMIN_EMAILS, for anything that
+ * reads the table directly: listed, verified addresses are admins, every other
+ * admin a learner again.
+ */
 export async function syncAdmins(db: Db, adminEmails: string[]): Promise<void> {
+  const listed = and(eq(users.emailVerified, true), inArray(users.email, adminEmails));
   await db
     .update(users)
     .set({ role: "learner" })
-    .where(adminEmails.length ? and(eq(users.role, "admin"), notInArray(users.email, adminEmails)) : eq(users.role, "admin"));
+    .where(adminEmails.length ? and(eq(users.role, "admin"), not(listed!)) : eq(users.role, "admin"));
   if (adminEmails.length) {
-    await db.update(users).set({ role: "admin" }).where(and(eq(users.role, "learner"), inArray(users.email, adminEmails)));
+    await db.update(users).set({ role: "admin" }).where(and(eq(users.role, "learner"), listed));
   }
 }
 
@@ -85,10 +99,26 @@ export function createAuth(config: AuthConfig & { authSecret: string }, db: Db, 
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => ({
-            data: { ...user, role: config.adminEmails.includes(user.email.toLowerCase()) ? "admin" : "learner" },
-          }),
+          before: async (user) => {
+            // An emailed link proves the address before the account exists;
+            // GitHub and Google may report one they have not verified. An
+            // account under someone else's address would be theirs to take
+            // over later, so it is never made. better-auth sends the code to
+            // the sign-in page as ?error=email_not_verified.
+            if (!user.emailVerified) {
+              throw new APIError("FORBIDDEN", {
+                code: "email_not_verified",
+                message: "Verify this email address with the provider, or sign in with an emailed link.",
+              });
+            }
+            return { data: { ...user, role: isAdmin(user, config.adminEmails) ? "admin" : "learner" } };
+          },
         },
+      },
+      // The api never uses a provider's ID token after sign-in, so none is kept.
+      account: {
+        create: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+        update: { before: async (account) => ({ data: { ...account, idToken: null } }) },
       },
     },
     session: {
@@ -96,12 +126,15 @@ export function createAuth(config: AuthConfig & { authSecret: string }, db: Db, 
       updateAge: 60 * 60 * 24,
     },
     account: {
-      // The api never calls GitHub or Google on a learner's behalf; tokens are
-      // kept only because the library stores them, and encrypted at rest.
+      // The api never calls GitHub or Google on a learner's behalf; access and
+      // refresh tokens are kept only because the library stores them, and
+      // encrypted at rest.
       encryptOAuthTokens: true,
-      // GitHub and Google both verify the address they report, so signing in
-      // with either, or with an emailed link, lands on the same account.
-      accountLinking: { enabled: true, trustedProviders: ["github", "google"] },
+      // Signing in with GitHub, Google or an emailed link lands on the same
+      // account only when the provider has verified the address (no trusted
+      // providers: those would skip that check) and the account's own address
+      // is verified.
+      accountLinking: { enabled: true, requireLocalEmailVerified: true },
     },
     socialProviders,
     plugins: sendSignInEmail

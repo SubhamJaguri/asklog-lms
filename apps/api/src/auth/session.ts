@@ -2,9 +2,10 @@
  * Who is signed in, for the api's own routes. The web hiding a page is never
  * the check: every route that needs an account uses one of these guards.
  */
-import { AUTH_ERRORS, type SessionUser } from "@asklog-lms/contracts";
+import { AUTH_ERRORS, sessionUserSchema, type SessionUser } from "@asklog-lms/contracts";
 import type { Request, RequestHandler } from "express";
 import { fromNodeHeaders } from "better-auth/node";
+import { isAdmin } from "./better-auth.js";
 import { authRuntime } from "./index.js";
 
 declare global {
@@ -19,12 +20,15 @@ declare global {
 
 /** The account signed in on this request, or null. */
 export async function getSessionUser(req: Request): Promise<SessionUser | null> {
-  const { auth } = authRuntime();
+  const { auth, config } = authRuntime();
   if (!auth) return null;
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   if (!session) return null;
-  const { id, email, name, image, role } = session.user;
-  return { id, email, name, image, role: role === "admin" ? "admin" : "learner" };
+  const { id, email, name, image } = session.user;
+  // From the current ADMIN_EMAILS, not the stored role: removing an address
+  // takes effect on the next request, whether or not syncAdmins has run.
+  const role = isAdmin(session.user, config.adminEmails) ? "admin" : "learner";
+  return sessionUserSchema.parse({ id, email, name, image, role });
 }
 
 /** Lets signed-in accounts through (401 otherwise) and puts the account in res.locals.user. */

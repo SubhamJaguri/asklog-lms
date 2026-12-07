@@ -8,7 +8,11 @@ const port = Number(process.env.PORT ?? 5021);
 const app = createApp({ functions, resolveCaller: getSessionUser, before: [webCors(), authRouter()] });
 
 reportAuth();
-applyAdminEmails().catch((error: unknown) => console.error("[auth] could not apply ADMIN_EMAILS", error));
+// Only keeps users.role current for direct readers; admin checks use ADMIN_EMAILS itself.
+// The error's type only: a query error carries its bound values, the addresses.
+applyAdminEmails().catch((error: unknown) =>
+  console.error("[auth] Could not apply ADMIN_EMAILS to users.role", error instanceof Error ? error.name : typeof error),
+);
 
 // Express 5 hands a failed listen (such as a port in use) to this callback.
 app.listen(port, (error) => {

@@ -4,7 +4,8 @@
  * host; the web sends it with every credentialed request.
  */
 
-import type { UserRole } from "./catalog.js";
+import { z } from "zod";
+import { USER_ROLES } from "./catalog.js";
 
 /** Where the api serves sign-in. */
 export const AUTH_BASE_PATH = "/auth";
@@ -12,15 +13,19 @@ export const AUTH_BASE_PATH = "/auth";
 export const AUTH_PROVIDERS = ["github", "google"] as const;
 export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
 
-/** The signed-in account, as `/auth/get-session` returns it and route guards see it. */
-export interface SessionUser {
-  id: string;
-  email: string;
+/**
+ * The signed-in account as the api's routes and functions see it. `role` is
+ * decided on every request from ADMIN_EMAILS, never read from a client.
+ */
+export const sessionUserSchema = z.object({
+  id: z.string().min(1),
+  email: z.string().min(1),
   /** Empty for an account made from an emailed link. */
-  name: string;
-  image?: string | null;
-  role: UserRole;
-}
+  name: z.string(),
+  image: z.string().nullish(),
+  role: z.enum(USER_ROLES),
+});
+export type SessionUser = z.infer<typeof sessionUserSchema>;
 
 /** How long an emailed sign-in link works. */
 export const SIGN_IN_LINK_MINUTES = 15;
