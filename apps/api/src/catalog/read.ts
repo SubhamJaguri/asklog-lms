@@ -33,7 +33,7 @@ import { PAGE_OFFSET_MAX } from "@asklog-lms/contracts";
 import { and, asc, count, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import { ApiError } from "../core/errors.js";
-import { db } from "../db/client.js";
+import { db, type Db } from "../db/client.js";
 import {
   categories,
   courseModules,
@@ -89,7 +89,7 @@ function toVideo(row: VideoRow): VideoSummary {
   return { ...row, publishedAt: iso(row.publishedAt) };
 }
 
-function iso(date: Date | null): string | null {
+export function iso(date: Date | null): string | null {
   return date ? date.toISOString() : null;
 }
 
@@ -356,11 +356,11 @@ async function relatedTopics(topicId: string): Promise<TopicRef[]> {
 
 // catalog/courses and catalog/course ------------------------------------------
 
-type LessonRow = Awaited<ReturnType<typeof lessonRows>>[number];
+export type LessonRow = Awaited<ReturnType<typeof lessonRows>>[number];
 
 /** Every lesson of the courses, in order, with its section and video as stored. */
-function lessonRows(courseIds: string[]) {
-  return db()
+export function lessonRows(courseIds: string[], from: Pick<Db, "select"> = db()) {
+  return from
     .select({
       id: lessons.id,
       courseId: courseModules.courseId,
@@ -389,7 +389,8 @@ function lessonRows(courseIds: string[]) {
     .orderBy(asc(courseModules.position), asc(lessons.position));
 }
 
-function lessonUnavailable(row: LessonRow): LessonUnavailableReason | null {
+/** Why a lesson cannot play now, or null when it can. */
+export function lessonUnavailable(row: LessonRow): LessonUnavailableReason | null {
   if (row.availability === "unavailable") return row.unavailableReason ?? "hidden";
   if (row.excluded || !row.confirmed) return "hidden";
   if (row.kind === "section" && row.sectionStatus !== "approved") return "hidden";
