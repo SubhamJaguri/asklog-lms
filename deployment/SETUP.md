@@ -459,6 +459,133 @@ manual approval. Docs-only merges do not start a deploy.
 
 ---
 
+## Sign-in
+
+Learners sign in with GitHub, Google or a link sent by email. The api needs
+one Secret, `asklog-lms-auth`, with up to seven keys. Every key is optional:
+without `auth-secret` sign-in is off (the api answers 503 under `/auth/`),
+and without a provider's keys only that way of signing in is off. The api
+logs which ones are off when it starts.
+
+### GitHub OAuth app (off screen)
+
+github.com -> the `asklog` organization -> Settings -> Developer settings ->
+OAuth Apps -> New OAuth App:
+
+| Field | Value |
+|---|---|
+| Application name | asklog learn |
+| Homepage URL | `https://learn.asklog.ai` |
+| Authorization callback URL | `https://learn-api.asklog.ai/auth/callback/github` |
+
+Generate a client secret. The client ID and secret go into 1Password (below).
+
+### Google OAuth client (off screen)
+
+Google Cloud console -> a project for asklog learn -> Google Auth Platform:
+
+1. **Branding:** app name "asklog learn", support email, home page
+   `https://learn.asklog.ai`, authorized domain `asklog.ai`.
+2. **Audience:** External, then **Publish app** (in "Testing" only listed
+   test users can sign in). The default scopes (`openid`, `email`,
+   `profile`) need no Google review.
+3. **Clients -> Create client:** Web application, authorized redirect URI
+   `https://learn-api.asklog.ai/auth/callback/google`. No JavaScript origins
+   are needed: the browser never talks to Google directly.
+
+The client ID and secret go into 1Password (below).
+
+### Email (off screen)
+
+Sign-in emails go through [Resend](https://resend.com) (free tier: 3,000
+emails a month, 100 a day). Add the domain `learn.asklog.ai`, put the DNS
+records it shows (DKIM `TXT`, the `send` subdomain's `MX` and SPF `TXT`) in
+the DNS provider as **DNS only**, and wait until Resend shows it Verified.
+Then create an API key with **Sending access** for that domain only; it
+goes into 1Password (below). Mail is sent from
+`asklog learn <sign-in@learn.asklog.ai>`.
+
+### The values, in 1Password (off screen)
+
+Everything above goes into one 1Password item, **asklog-learn-sign-in** in
+the Personal vault, with one field per key of the Secret. The field names
+are the keys:
+
+| Field | Value |
+|---|---|
+| `auth-secret` | a generated password: 64 characters, letters and digits |
+| `github-client-id` | the GitHub OAuth app's client ID |
+| `github-client-secret` | its client secret |
+| `google-client-id` | the Google OAuth client's client ID |
+| `google-client-secret` | its client secret |
+| `resend-api-key` | the Resend API key (`re_...`) |
+| `admin-emails` | the addresses whose accounts are admins, comma-separated |
+
+`auth-secret` signs the session cookies; it is kept in 1Password (not only
+in the cluster) so the Secret can be rebuilt without signing everyone out.
+`admin-emails` is in the item only to keep the address out of this public
+repo: the api applies it at every start and when such an account is first
+created, and every other account is a learner.
+
+### The Secret
+
+From a machine with `op` signed in and SSH to the server. `op inject` fills
+the template in memory and kubectl reads it on stdin, so the values never
+reach a command line, the shell history or a file; if any value is missing
+from 1Password, nothing is sent. The same command creates the Secret and,
+after a value changes in 1Password, replaces it:
+
+```sh
+values=$(op inject <<'TEMPLATE'
+auth-secret={{ op://Personal/asklog-learn-sign-in/auth-secret }}
+github-client-id={{ op://Personal/asklog-learn-sign-in/github-client-id }}
+github-client-secret={{ op://Personal/asklog-learn-sign-in/github-client-secret }}
+google-client-id={{ op://Personal/asklog-learn-sign-in/google-client-id }}
+google-client-secret={{ op://Personal/asklog-learn-sign-in/google-client-secret }}
+resend-api-key={{ op://Personal/asklog-learn-sign-in/resend-api-key }}
+admin-emails={{ op://Personal/asklog-learn-sign-in/admin-emails }}
+TEMPLATE
+) && printf '%s\n' "$values" | ssh <server> 'export KUBECONFIG=~/.kube/config
+  kubectl -n asklog-lms create secret generic asklog-lms-auth --from-env-file=/dev/stdin --dry-run=client -o yaml |
+    kubectl apply -f - && kubectl -n asklog-lms rollout restart deploy/asklog-lms-api'
+unset values
+```
+
+Leave out the lines of a way of signing in that is not set up yet.
+Changing `auth-secret` signs everyone out.
+
+### Client addresses
+
+Sign-in emails are rate limited per client address, which the api reads
+from `X-Real-Ip` as set by Traefik. k3s's default Traefik service uses
+`externalTrafficPolicy: Cluster`, which hides the client's address behind
+the node's, so every learner would share one limit. Keep the real address:
+
+```sh
+cat <<'YAML' | sudo tee /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local
+YAML
+```
+
+**Check:**
+
+```sh
+kubectl -n kube-system get svc traefik -o jsonpath='{.spec.externalTrafficPolicy}'; echo   # Local
+kubectl -n asklog-lms logs deploy/asklog-lms-api | grep -i "is off"                         # nothing
+curl -sS https://learn-api.asklog.ai/auth/get-session; echo                                # null
+```
+
+---
+
 ## Rotating a database password
 
 Postgres reads the Secrets only when it first creates its data, so a new
@@ -547,4 +674,6 @@ kubectl -n asklog-lms logs deploy/asklog-lms-api -c migrate
 | Pod rejected by Pod Security | a container runs as root | `kubectl -n asklog-lms get events` |
 | Certificate stuck `READY False` | DNS not pointing here yet, or port 80 closed | `kubectl -n asklog-lms describe challenge` |
 | Browser times out, `curl localhost` works | 80/443 closed in a firewall | step 3 |
+| `/auth/...` answers 503 | Secret `asklog-lms-auth` or its `auth-secret` key missing | "Sign-in" |
+| A sign-in button answers "not available" | that provider's keys missing from `asklog-lms-auth` | `kubectl -n asklog-lms logs deploy/asklog-lms-api` |
 | Pods cannot resolve DNS | `FORWARD` reject still in iptables | `sudo iptables -S FORWARD` |
