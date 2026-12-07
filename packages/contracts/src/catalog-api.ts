@@ -237,6 +237,21 @@ export const videoOutputSchema = z.object({
 });
 export type VideoOutput = z.infer<typeof videoOutputSchema>;
 
+// catalog/section -------------------------------------------------------------
+
+/** The section's id in the catalog. */
+export const sectionInputSchema = z.object({ id: z.uuid() });
+export type SectionInput = z.input<typeof sectionInputSchema>;
+
+export const sectionOutputSchema = z.object({
+  /** The section, with its video and topics. */
+  section: sectionSummarySchema,
+  /** The visible sections just before and after it in its video, by start; null at either end. */
+  previous: sectionSummarySchema.nullable(),
+  next: sectionSummarySchema.nullable(),
+});
+export type SectionOutput = z.infer<typeof sectionOutputSchema>;
+
 // catalog/stats ---------------------------------------------------------------
 
 export const statsInputSchema = z.object({});
