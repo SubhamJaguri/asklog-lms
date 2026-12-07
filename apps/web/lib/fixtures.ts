@@ -5,7 +5,19 @@
  * section titles and times, transcript lines, topics, courses and progress
  * are samples shaped from the real stream topics (docs/design.md).
  */
-import type { Category, CourseProgress, CourseSummary, Level, Section, Stream, TopicRef } from "./types";
+import type {
+  Category,
+  CourseDetail,
+  CourseProgress,
+  CourseSummary,
+  Lesson,
+  LessonProgress,
+  Level,
+  Section,
+  Stream,
+  TopicRef,
+  Video,
+} from "./types";
 
 const TITLE = "Vibe coding an app like a senior engineer";
 
@@ -287,3 +299,123 @@ export const overview = { streams: 29, totalSeconds: 143 * 3600, sections: 412 }
 
 /** Sections the sample learner has watched. */
 export const watched = ["oct23-own-server", "oct23-serverless", "nov25-first-run", "nov25-migration"];
+
+// ---------------------------------------------------------------------------
+// The Postgres course in full, for the course page and the player. Its
+// lessons are the sections above, a course video, and one lesson whose
+// stream was withdrawn, so every lesson state shows.
+// ---------------------------------------------------------------------------
+
+/** A stream that went private after the course was built: its lesson shows as unavailable. */
+const withdrawnStream: Video = {
+  id: "AMjkbqHgE4I",
+  externalId: "AMjkbqHgE4I",
+  title: `${TITLE} | GPT Astra + Opus 5.5 🔴 LIVE`,
+  kind: "live",
+  publishedAt: "2026-10-30",
+  durationSeconds: t(4, 29, 15),
+};
+
+function sectionLesson(number: number, sectionId: string): Lesson {
+  const section = sectionById(sectionId)!;
+  return { kind: "section", id: `lesson-${number}`, title: section.title, section };
+}
+
+export const courseDetails: CourseDetail[] = [
+  {
+    ...courses[0]!,
+    shortTitle: "Postgres in production",
+    goal:
+      "Why serverless runs Postgres out of connections, how pgBouncer fixes it, and how to run the database on its own server with roles, backups and regions. No AWS managed services. All of it built live on stream.",
+    level: "beginner",
+    levelTo: "intermediate",
+    updatedAt: "2026-11-26",
+    outcomes: [
+      "pgBouncer pooling in front of Postgres",
+      "The database on its own server, apps on K3s",
+      "Roles you own, without RLS sprawl",
+      "Backups you have restored at least once",
+      "A 100-user app hosted for under $10 a month",
+    ],
+    modules: [
+      {
+        id: "why",
+        title: "Why Postgres runs out",
+        lessons: [
+          {
+            kind: "video",
+            id: "lesson-1",
+            title: courseVideos.serverless.title,
+            video: courseVideos.serverless,
+            summary:
+              "Serverless opens a new Postgres connection for every request, and Postgres only has so many to give. How Subham runs Postgres in production: pgBouncer in front, the database on its own server, and no AWS managed services. Cut from a live build.",
+            level: "beginner",
+            cutFrom: streams.oct23,
+            chapters: [
+              { startSeconds: 0, title: "Intro" },
+              { startSeconds: t(0, 1, 59), title: "The database gets its own server" },
+              { startSeconds: t(0, 2, 42), title: "Why I skip AWS managed services" },
+              { startSeconds: t(0, 4, 8), title: "A 100-user app for under $10" },
+              { startSeconds: t(0, 5, 49), title: "RLS or your own RBAC?" },
+              { startSeconds: t(0, 6, 39), title: "Serving the nearest region" },
+            ],
+          },
+          sectionLesson(2, "oct23-own-server"),
+          sectionLesson(3, "oct23-hosting"),
+        ],
+      },
+      {
+        id: "pooling",
+        title: "Pooling",
+        lessons: [
+          sectionLesson(4, "oct23-pgbouncer"),
+          sectionLesson(5, "oct23-pool-modes"),
+          sectionLesson(6, "nov25-too-many"),
+        ],
+      },
+      {
+        id: "access",
+        title: "Access and roles",
+        lessons: [
+          sectionLesson(7, "oct18-rbac"),
+          sectionLesson(8, "oct18-jwt"),
+          {
+            kind: "section",
+            id: "lesson-9",
+            title: "A roles table you can read in one query",
+            section: {
+              id: "oct30-roles-table",
+              video: withdrawnStream,
+              startSeconds: t(1, 40),
+              endSeconds: t(1, 52, 10),
+              title: "A roles table you can read in one query",
+              level: "intermediate",
+              topics: [T.rbac, T.postgres],
+            },
+            unavailable: "the source stream is no longer public on YouTube",
+          },
+        ],
+      },
+      {
+        id: "running",
+        title: "Running it",
+        lessons: [
+          sectionLesson(10, "oct23-aws"),
+          sectionLesson(11, "nov6-docker-vps"),
+          sectionLesson(12, "nov6-k3s"),
+          sectionLesson(13, "nov10-backups"),
+          sectionLesson(14, "nov6-regions"),
+        ],
+      },
+    ],
+  },
+];
+
+/** The sample learner's place in each course's lessons, as `progress/course` answers it. */
+export const lessonProgress: Record<string, LessonProgress> = {
+  "postgres-in-production": {
+    done: ["lesson-1", "lesson-2", "lesson-3", "lesson-4", "lesson-5"],
+    // Seconds from the start of the video: 3:04:02, inside lesson 6's section.
+    resume: { lessonId: "lesson-6", positionSeconds: t(3, 4, 2) },
+  },
+};

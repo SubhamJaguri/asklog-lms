@@ -174,3 +174,64 @@ export interface TopicDetail extends TopicSummary {
   sections: Section[];
   courses: CourseSummary[];
 }
+
+/** A chapter from a video's YouTube description. */
+export interface Chapter {
+  startSeconds: number;
+  title: string;
+}
+
+interface LessonBase {
+  id: string;
+  title: string;
+  /** Set when the video is no longer public or embeddable: the reason in words. */
+  unavailable?: string;
+}
+
+/** A course lesson cut from a stream: the section plays from its start to its end. */
+export interface SectionLesson extends LessonBase {
+  kind: "section";
+  section: Section;
+}
+
+/** A course lesson that is a whole YouTube video made for the course. */
+export interface VideoLesson extends LessonBase {
+  kind: "video";
+  video: Video;
+  chapters: Chapter[];
+  summary: string;
+  level: Level;
+  /** The stream the video was cut from, if it was. */
+  cutFrom?: Video;
+}
+
+export type Lesson = SectionLesson | VideoLesson;
+
+export interface CourseModule {
+  id: string;
+  title: string;
+  lessons: Lesson[];
+}
+
+/** A course with its lessons, for the course page and the player. */
+export interface CourseDetail extends Omit<CourseSummary, "modules"> {
+  /** The subject in a few words, for breadcrumbs: "Postgres in production". */
+  shortTitle: string;
+  /** One or two sentences: what the course teaches. */
+  goal: string;
+  /** The level a learner reaches, when the course spans more than one. */
+  levelTo?: Level;
+  updatedAt: string;
+  outcomes: string[];
+  modules: CourseModule[];
+}
+
+/** What the signed-in learner has done in one course's lessons (`progress/course`). */
+export interface LessonProgress {
+  done: string[];
+  /**
+   * The lesson to resume and where in it, in seconds from the start of its
+   * video (not of the lesson). Null when there is none to resume.
+   */
+  resume: { lessonId: string; positionSeconds: number } | null;
+}

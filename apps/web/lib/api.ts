@@ -34,8 +34,10 @@ import { sampleApi } from "./sampleApi";
 import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
 import type {
   Category,
+  CourseDetail,
   CourseProgress,
   CourseSummary,
+  LessonProgress,
   Overview,
   SearchQuery,
   SearchHit,
@@ -65,6 +67,10 @@ export interface Api {
   progress(): Promise<CourseProgress[]>;
   /** Ids of the sections the signed-in learner has watched. */
   watched(): Promise<string[]>;
+  /** A course with its modules and lessons, or null when there is no such published course. */
+  course(slug: string): Promise<CourseDetail | null>;
+  /** The signed-in learner's lessons done in a course, and where to resume; empty when signed out. */
+  courseProgress(slug: string): Promise<LessonProgress>;
 }
 
 /** Enough matches for a screenful, and the most catalog pages one search reads for them. */
@@ -109,9 +115,9 @@ async function maybe<T>(fn: string, input: object): Promise<T | null> {
  * and so does a function the api does not offer yet (UNKNOWN_FUNCTION), so
  * pages fall back to their signed-out view instead of an error.
  */
-async function mine<T>(fn: string, empty: T): Promise<T> {
+async function mine<T>(fn: string, empty: T, input: object = {}): Promise<T> {
   try {
-    return await call<T>(fn, {}, signedInCall);
+    return await call<T>(fn, input, signedInCall);
   } catch (error) {
     if (error instanceof ApiError && (error.code === "UNAUTHENTICATED" || error.code === "UNKNOWN_FUNCTION")) {
       return empty;
@@ -163,6 +169,8 @@ const rpcApi: Api = {
   // One course's progress is progress/course; the list across courses is not offered yet.
   progress: () => mine<CourseProgress[]>("progress/courses", []),
   watched: () => mine<string[]>("progress/watched", []),
+  course: (slug) => maybe("catalog/course", { slug }),
+  courseProgress: (slug) => mine<LessonProgress>("progress/course", { done: [], resume: null }, { slug }),
 };
 
 export const api: Api = SAMPLE_DATA ? sampleApi : rpcApi;

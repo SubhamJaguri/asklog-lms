@@ -4,7 +4,9 @@
  */
 import {
   categories,
+  courseDetails,
   courses,
+  lessonProgress,
   overview,
   progress,
   sections,
@@ -178,4 +180,6 @@ export const sampleApi: Api = {
   viewer: async () => viewer,
   progress: async () => progress,
   watched: async () => watched,
+  course: async (slug) => courseDetails.find((c) => c.slug === slug) ?? null,
+  courseProgress: async (slug) => lessonProgress[slug] ?? { done: [], resume: null },
 };
