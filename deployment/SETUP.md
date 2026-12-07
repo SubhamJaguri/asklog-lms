@@ -260,30 +260,32 @@ pod that runs as root.
 kubectl apply -f https://raw.githubusercontent.com/asklog/asklog-lms/main/deployment/argocd/namespace.yaml
 ```
 
-Postgres has two logins, each with its own Secret: `postgres`, the
-superuser, for administration only (`asklog-lms-postgres-admin`), and
+Postgres has three logins, each with its own Secret: `postgres`, the
+superuser, for administration only (`asklog-lms-postgres-admin`);
 `asklog`, the api's login, which may only read and write rows in the
-`asklog` database (`asklog-lms-postgres-app`; deployment/README.md,
-"Postgres"). Both passwords are generated **on the server**
-and go straight into the Secrets, so they are never shown, typed or
-committed:
+`asklog` database (`asklog-lms-postgres-app`); and `asklog_migrator`,
+which runs the api's migrations as the schema owner
+(`asklog-lms-postgres-migrator`; deployment/README.md, "Postgres"). The
+passwords are generated **on the server** and go straight into the
+Secrets, so they are never shown, typed or committed:
 
 ```sh
-for login in admin app; do
+for login in admin app migrator; do
   kubectl -n asklog-lms create secret generic "asklog-lms-postgres-$login" --save-config \
     --from-literal=password="$(openssl rand -hex 32)"
 done
 ```
 
-Postgres reads both when it first creates its data (and creates `asklog`
-then); the api reads only the `app` one. Changing a password later is
+Postgres reads all three when it first creates its data (and creates
+`asklog` and `asklog_migrator` then); the api reads the `app` one and its
+migration step the `migrator` one. Changing a password later is
 "Rotating a database password" below, not just editing the Secret.
 
 **Check:**
 
 ```sh
 kubectl get namespace asklog-lms --show-labels    # pod-security.kubernetes.io/enforce=restricted
-kubectl -n asklog-lms get secret                  # asklog-lms-postgres-admin and asklog-lms-postgres-app, Opaque 1
+kubectl -n asklog-lms get secret                  # asklog-lms-postgres-admin, -app and -migrator, Opaque 1
 ```
 
 ---
@@ -462,7 +464,8 @@ and Argo CD rolls the pods. Docs-only merges do not start a deploy.
 
 Postgres reads the Secrets only when it first creates its data, so a new
 password goes into Postgres and the Secret together. For the api's login
-(`app`; for the superuser use `admin` and `postgres`), on the server:
+(`app`; for the superuser use `admin` and `postgres`, for the migration
+login `migrator` and `asklog_migrator`), on the server:
 
 ```sh
 new=$(openssl rand -hex 32)
@@ -482,12 +485,64 @@ the pod uses the local socket, which needs no password.
 
 ---
 
+## Adding the migration login
+
+Only for a server whose Postgres first started before `asklog_migrator`
+existed: there, `init-app-role.sh` has already run, so the login and its
+Secret are created by hand, **before** the release that adds the api's
+migration step is deployed (without them the api pod waits in `Init` and
+the old one keeps serving).
+
+The Secret is the source of the password: it is created once, and the
+database is then made to match it, so running this again (after a failure
+halfway, or by mistake) is safe and changes nothing that is already right.
+It runs in a subshell that stops at the first failure, and never reaches
+the database without a non-empty password (an empty one would clear the
+login's password). On the server:
+
+```sh
+(
+  set -euo pipefail
+  kubectl -n asklog-lms get secret asklog-lms-postgres-migrator >/dev/null 2>&1 ||
+    kubectl -n asklog-lms create secret generic asklog-lms-postgres-migrator --save-config \
+      --from-literal=password="$(openssl rand -hex 32)"
+  pw=$(kubectl -n asklog-lms get secret asklog-lms-postgres-migrator -o jsonpath='{.data.password}' | base64 -d)
+  [ -n "$pw" ] || { echo "the Secret's password is empty; stopping" >&2; exit 1; }
+  kubectl -n asklog-lms exec -i asklog-lms-postgres-0 -- \
+    psql -v ON_ERROR_STOP=1 -U postgres -v pw="$pw" <<'SQL'
+SELECT 'CREATE ROLE asklog_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT IN ROLE asklog_owner'
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'asklog_migrator')
+\gexec
+ALTER ROLE asklog_migrator PASSWORD :'pw';
+GRANT CONNECT ON DATABASE asklog TO asklog_migrator;
+SQL
+)
+```
+
+**Check:**
+
+```sh
+kubectl -n asklog-lms get secret asklog-lms-postgres-migrator    # Opaque 1
+kubectl -n asklog-lms exec asklog-lms-postgres-0 -- \
+  psql -U postgres -tAc "SELECT rolcanlogin, rolinherit FROM pg_roles WHERE rolname = 'asklog_migrator'"   # t|f
+```
+
+After the next deploy, the api pod's `migrate` init container logs the
+migrations it applied:
+
+```sh
+kubectl -n asklog-lms logs deploy/asklog-lms-api -c migrate
+```
+
+---
+
 ## If something is wrong
 
 | Symptom | Likely cause | Look with |
 |---|---|---|
 | Pod `ImagePullBackOff` | GHCR package still private | `kubectl -n asklog-lms describe pod <pod>` |
-| Postgres pod `CreateContainerConfigError` | Secret `asklog-lms-postgres-admin` or `-app` missing | step 7 |
+| Postgres pod `CreateContainerConfigError` | Secret `asklog-lms-postgres-admin`, `-app` or `-migrator` missing | step 7 |
+| Api pod stuck in `Init` | Secret `asklog-lms-postgres-migrator` missing, or a migration failed | "Adding the migration login"; `kubectl -n asklog-lms logs deploy/asklog-lms-api -c migrate` |
 | Application `Unknown` / repo error | `deploy` branch does not exist yet | Actions -> Deploy run on `main` |
 | Application sync error "not permitted in project" | project not applied, or a new kind missing from it | `deployment/argocd/project.yaml` |
 | Pod rejected by Pod Security | a container runs as root | `kubectl -n asklog-lms get events` |

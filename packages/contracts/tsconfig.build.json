@@ -1,0 +1,12 @@
+{
+  // Emit config for `pnpm build`. Consumers load dist/ at runtime, so no app's
+  // bundler has to understand NodeNext's "./x.js" specifiers pointing at .ts
+  // source; their typecheckers still read src/.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["src"]
+}
