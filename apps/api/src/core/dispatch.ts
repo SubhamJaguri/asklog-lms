@@ -60,10 +60,23 @@ export function rpcRouter(registry: Registry, resolveCaller: ResolveCaller): Rou
   const router = Router();
   // Parsed per route, so other routers (better-auth reads its own body) see the raw request.
   const json = express.json({ limit: "100kb" });
-  const context = async (req: Request): Promise<RequestContext> => ({ caller: await resolveCaller(req) });
+  /**
+   * Who is signed in, or undefined when that cannot be told (the session
+   * store is down): then no function runs, and the caller hears only
+   * "Internal error", as for any other failure on our side.
+   */
+  const context = async (req: Request): Promise<RequestContext | undefined> => {
+    try {
+      return { caller: await resolveCaller(req) };
+    } catch (error) {
+      console.error("[rpc] Could not resolve the caller", error instanceof Error ? error.name : typeof error);
+      return undefined;
+    }
+  };
 
   router.post("/api", json, async (req, res) => {
-    res.json(await handleBatch(registry, req.body, await context(req)));
+    const ctx = await context(req);
+    res.json(ctx ? await handleBatch(registry, req.body, ctx) : INTERNAL_ERROR);
   });
   router.post("/:group/:name", json, async (req, res) => {
     const name = `${req.params.group}/${req.params.name}`;
@@ -72,11 +85,14 @@ export function rpcRouter(registry: Registry, resolveCaller: ResolveCaller): Rou
       res.json(await dispatchCall(registry, name, undefined, { caller: null }));
       return;
     }
-    res.json(await dispatchCall(registry, name, req.body, await context(req)));
+    const ctx = await context(req);
+    res.json(ctx ? await dispatchCall(registry, name, req.body, ctx) : INTERNAL_ERROR);
   });
   router.use(badBody);
   return router;
 }
+
+const INTERNAL_ERROR: Envelope = { status: "error", errorMessage: "Internal error" };
 
 /** A body that is not JSON (or is too large) gets a 400, still as an envelope. */
 const badBody: ErrorRequestHandler = (error, _req, res, next) => {

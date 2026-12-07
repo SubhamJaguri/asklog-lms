@@ -1,8 +1,9 @@
 /**
  * A small client for the api's function calls (`POST /<group>/<name>`),
  * written against `fetch` only so any web or native client can share it.
+ * Only a well-formed envelope counts as an answer; anything else is
+ * `unreachable`.
  */
-import type { Envelope } from "./envelope.js";
 
 /** `refused`: the api answered with an error envelope. `unreachable`: no usable answer came back. */
 export type ApiFailureKind = "refused" | "unreachable";
@@ -57,32 +58,36 @@ export function createApiClient(options: ApiClientOptions) {
     } catch (error) {
       return unreachable(`${fn}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (!response.ok) return unreachable(`${fn}: HTTP ${response.status}`);
     let body: unknown;
     try {
       body = await response.json();
     } catch {
-      return unreachable(`${fn}: the answer was not JSON`);
+      return unreachable(`${fn}: ${response.ok ? "the answer was not JSON" : `HTTP ${response.status}`}`);
     }
-    return readEnvelope<T>(fn, body);
+    const envelope = readEnvelope<T>(body);
+    // A refusal can come with a 4xx (a body that is not JSON, or too large); success only with a 2xx.
+    if (envelope && (response.ok || !envelope.ok)) return envelope;
+    return unreachable(`${fn}: ${response.ok ? "the answer was not an envelope" : `HTTP ${response.status}`}`);
   };
 }
 
 /** A call as every client makes one. */
 export type CallApi = <T>(fn: string, input?: unknown) => Promise<ApiResult<T>>;
 
-function readEnvelope<T>(fn: string, body: unknown): ApiResult<T> {
-  if (typeof body !== "object" || body === null || !("status" in body)) {
-    return unreachable(`${fn}: the answer was not an envelope`);
+/** The envelope's result, or undefined when the body is not a well-formed envelope. */
+function readEnvelope<T>(body: unknown): ApiResult<T> | undefined {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
+  const envelope = body as { status?: unknown; output?: unknown; errorMessage?: unknown; errorCode?: unknown };
+  if (envelope.status === "ok" && "output" in envelope) return { ok: true, output: envelope.output as T };
+  if (envelope.status === "error" && typeof envelope.errorMessage === "string") {
+    return {
+      ok: false,
+      kind: "refused",
+      message: envelope.errorMessage,
+      ...(typeof envelope.errorCode === "string" && { code: envelope.errorCode }),
+    };
   }
-  const envelope = body as Envelope<T>;
-  if (envelope.status === "ok") return { ok: true, output: envelope.output };
-  return {
-    ok: false,
-    kind: "refused",
-    message: envelope.errorMessage,
-    ...(envelope.errorCode && { code: envelope.errorCode }),
-  };
+  return undefined;
 }
 
 function unreachable(message: string): ApiFailure {

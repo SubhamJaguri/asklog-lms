@@ -136,6 +136,48 @@ describe("POST /<group>/<name>", () => {
   });
 });
 
+describe("a session lookup that fails", () => {
+  it("answers the internal error envelope and runs nothing", async () => {
+    let ran = false;
+    const app = createApp({
+      functions: [
+        {
+          name: "test/me",
+          inputSchema: z.object({}),
+          outputSchema: z.object({}),
+          run: async () => {
+            ran = true;
+            return {};
+          },
+        },
+      ],
+      resolveCaller: async () => {
+        throw new Error("connection refused: postgres://secret@db");
+      },
+    });
+    const failing = app.listen(0);
+    await new Promise((resolve) => failing.once("listening", resolve));
+    const url = `http://127.0.0.1:${(failing.address() as AddressInfo).port}`;
+    try {
+      for (const [path, body] of [
+        ["test/me", {}],
+        ["api", { function: "test/me" }],
+      ] as const) {
+        const response = await fetch(`${url}/${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ status: "error", errorMessage: "Internal error" });
+      }
+      expect(ran).toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => failing.close(() => resolve()));
+    }
+  });
+});
+
 describe("POST /api", () => {
   it("runs a batch in order, each call on its own", async () => {
     const { body } = await post(
