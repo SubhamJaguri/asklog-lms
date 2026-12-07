@@ -8,6 +8,9 @@ configure({ asyncUtilTimeout: 5_000 });
 
 vi.mock("next/navigation", () => import("./helpers/navigation"));
 
+// next/font is compiled by Next; outside it a font is only its class names.
+vi.mock("next/font/local", () => ({ default: () => ({ className: "font", variable: "font" }) }));
+
 afterEach(() => {
   cleanup();
   router.replace.mockClear();

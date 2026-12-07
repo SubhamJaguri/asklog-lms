@@ -5,6 +5,8 @@ import { dark, light } from "@asklog-lms/design";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { TabBar } from "@/components/site/TabBar";
 import { APPEARANCE_SCRIPT } from "@/lib/appearanceScript";
+import { pageMetadata } from "@/lib/pageMetadata";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { themeCss } from "@/lib/themeCss";
 import "./globals.css";
 
@@ -30,8 +32,10 @@ const monoFont = localFont({
 });
 
 export const metadata: Metadata = {
-  title: { default: "asklog learn", template: "%s · asklog learn" },
-  description: "Search any topic and land on the exact minute of a live stream where it is taught.",
+  metadataBase: new URL(SITE_URL),
+  ...pageMetadata({ path: "/" }),
+  title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
+  applicationName: SITE_NAME,
 };
 
 export const viewport: Viewport = {

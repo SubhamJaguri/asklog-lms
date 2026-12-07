@@ -1,0 +1,156 @@
+/*
+ * The "Timecode" look (docs/design.md) in plain values, so an error page needs
+ * nothing else to load: paper and ink, a 14 px card, 44 px controls.
+ */
+.page {
+  box-sizing: border-box;
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #eeece5;
+  --line: #e2dfd7;
+  --line-strong: #c8c4b9;
+  --text: #16181b;
+  --text-2: #54585e;
+  --text-3: #65686d;
+  --ink: #16181b;
+  --on-ink: #f6f5f1;
+  --teal: #0e7c7b;
+
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin: 0;
+  padding: 96px 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body, system-ui), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+:global(body):has(.page) {
+  margin: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .page {
+    --bg: #0f1113;
+    --surface: #171a1d;
+    --surface-2: #1f2327;
+    --line: #2a2f34;
+    --line-strong: #3a4046;
+    --text: #ecede9;
+    --text-2: #a5aaae;
+    --text-3: #959ca1;
+    --ink: #ecede9;
+    --on-ink: #0f1113;
+    --teal: #3db5ae;
+  }
+}
+
+.card {
+  width: 100%;
+  max-width: 640px;
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.ribbon {
+  position: relative;
+  width: 160px;
+  height: 6px;
+  margin-bottom: 26px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.ribbon > span {
+  position: absolute;
+  left: 44%;
+  top: -5px;
+  width: 2px;
+  height: 16px;
+  background: var(--text-3);
+}
+
+.code {
+  margin: 0;
+  font-family: var(--font-mono, ui-monospace), ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+
+.title {
+  margin: 8px 0 0;
+  font-family: var(--font-display, system-ui), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 28px;
+  line-height: 34px;
+}
+
+.body {
+  margin-top: 12px;
+  color: var(--text-2);
+}
+
+.body p {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primary {
+  border: 0;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.secondary {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding-top: 32px;
+  }
+
+  .card {
+    padding: 24px 20px;
+  }
+
+  .primary,
+  .secondary {
+    height: 48px;
+  }
+}
