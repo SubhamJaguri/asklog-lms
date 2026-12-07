@@ -20,19 +20,24 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * @returns {string} the origin, without a trailing slash
  */
 export function origin(raw, fallback, name) {
+  // Errors name the variable and the rule, never the value: it may hold a
+  // token or a password, and build logs keep it.
   const value = raw?.trim() || fallback;
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`${name} is not a URL: ${value}`);
+    throw new Error(`${name} is not a URL`);
+  }
+  if (url.username || url.password) {
+    throw new Error(`${name} must not carry a user name or password`);
   }
   const local = url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
   if (url.protocol !== "https:" && !local) {
-    throw new Error(`${name} must be an https URL (or http on localhost): ${value}`);
+    throw new Error(`${name} must be an https URL (or http on localhost)`);
   }
   if (url.pathname !== "/" || url.search || url.hash) {
-    throw new Error(`${name} must be an origin, with no path: ${value}`);
+    throw new Error(`${name} must be an origin, with no path, query or fragment`);
   }
   return url.origin;
 }

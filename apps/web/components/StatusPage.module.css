@@ -3,6 +3,7 @@
  * nothing else to load: paper and ink, a 14 px card, 44 px controls.
  */
 .page {
+  box-sizing: border-box;
   --bg: #f6f5f1;
   --surface: #ffffff;
   --surface-2: #eeece5;
@@ -147,5 +148,10 @@
 
   .card {
     padding: 24px 20px;
+  }
+
+  .primary,
+  .secondary {
+    height: 48px;
   }
 }
