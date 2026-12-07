@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ladderStages, toCategories, toTopic } from "@/lib/catalog";
-import type { WireSection, WireTopicOutput } from "@/lib/catalogWire";
+import type { SectionSummary, TopicOutput } from "@asklog-lms/contracts";
 import type { Section } from "@/lib/types";
 
-const wireSection = (id: string, videoId: string, publishedAt: string): WireSection => ({
+const wireSection = (id: string, videoId: string, publishedAt: string): SectionSummary => ({
   id,
   title: id,
   summary: null,
@@ -45,7 +45,7 @@ describe("catalog answers for the pages", () => {
   });
 
   it("counts a topic's streams from its sections, newest first", () => {
-    const out: WireTopicOutput = {
+    const out: TopicOutput = {
       topic: { slug: "pg", name: "Postgres", description: null, aliases: [], category: null, parent: null },
       stats: { sections: 3, videos: 2, totalSeconds: 180, lastCoveredAt: null },
       prerequisites: [],

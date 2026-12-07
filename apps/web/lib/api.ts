@@ -4,17 +4,31 @@
  * deploy) the same calls are answered from sample data (lib/sampleApi.ts), so
  * pages never know which one they read.
  */
-import { createApiClient, type CallApi } from "@asklog-lms/contracts";
-import { refineHits, searchResponse, toCategories, toCourse, toStream, toTopic, toVideo } from "./catalog";
-import type {
-  WireCoursesOutput,
-  WireSearchOutput,
-  WireStatsOutput,
-  WireTopicOutput,
-  WireTopicsOutput,
-  WireVideoOutput,
-  WireVideosOutput,
-} from "./catalogWire";
+import {
+  createApiClient,
+  PAGE_OFFSET_MAX,
+  PAGE_SIZE_MAX,
+  type CallApi,
+  type CoursesOutput,
+  type SearchInput,
+  type SearchOutput,
+  type TopicInput,
+  type TopicOutput,
+  type TopicsOutput,
+  type VideoInput,
+  type VideoOutput,
+} from "@asklog-lms/contracts";
+import {
+  refineHits,
+  searchResponse,
+  toCategories,
+  toCourse,
+  toStream,
+  toTopic,
+  toVideo,
+  type StatsOutput,
+  type VideosOutput,
+} from "./catalog";
 import { sampleApi } from "./sampleApi";
 import { API_URL as SITE_API_URL, SAMPLE_DATA } from "./site";
 import type {
@@ -52,9 +66,6 @@ export interface Api {
   watched(): Promise<string[]>;
 }
 
-/** The most rows one catalog call returns, and the deepest offset (PAGE_SIZE_MAX, PAGE_OFFSET_MAX in the catalog contract). */
-const PAGE_SIZE_MAX = 50;
-const PAGE_OFFSET_MAX = 1000;
 /** Enough matches for a screenful, and the most catalog pages one search reads for them. */
 const SEARCH_BATCH = 20;
 const SEARCH_PAGES = 4;
@@ -121,19 +132,19 @@ async function optional<T>(fn: string, input: object, empty: T): Promise<T> {
 const rpcApi: Api = {
   // Not in the catalog functions yet; until they are, home leaves out the
   // counts and the stream lists.
-  overview: () => optional<WireStatsOutput | null>("catalog/stats", {}, null),
+  overview: () => optional<StatsOutput | null>("catalog/stats", {}, null),
   streams: async ({ limit }) => {
-    const out = await optional<WireVideosOutput | null>("catalog/videos", { kind: "live", limit }, null);
+    const out = await optional<VideosOutput | null>("catalog/videos", { kind: "live", limit }, null);
     return out ? out.videos.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount })) : [];
   },
-  categories: async () => toCategories(await call<WireTopicsOutput>("catalog/topics")),
+  categories: async () => toCategories(await call<TopicsOutput>("catalog/topics")),
   topic: async (slug) => {
-    const out = await maybe<WireTopicOutput>("catalog/topic", { slug, limit: PAGE_SIZE_MAX });
+    const out = await maybe<TopicOutput>("catalog/topic", { slug, limit: PAGE_SIZE_MAX } satisfies TopicInput);
     return out && toTopic(out);
   },
-  courses: async () => (await call<WireCoursesOutput>("catalog/courses")).courses.map(toCourse),
+  courses: async () => (await call<CoursesOutput>("catalog/courses")).courses.map(toCourse),
   stream: async (id) => {
-    const out = await maybe<WireVideoOutput>("catalog/video", { id });
+    const out = await maybe<VideoOutput>("catalog/video", { id } satisfies VideoInput);
     return out && toStream(out);
   },
   search: async (query, from = 0) => {
@@ -147,12 +158,12 @@ const rpcApi: Api = {
         more = false;
         break;
       }
-      const out = await call<WireSearchOutput>("catalog/search", {
+      const out = await call<SearchOutput>("catalog/search", {
         query: query.q,
         ...(query.level && { level: query.level }),
         limit: PAGE_SIZE_MAX,
         offset,
-      });
+      } satisfies SearchInput);
       found.push(...refineHits(query, out));
       offset += out.results.length;
       more = out.page.hasMore && out.results.length > 0;

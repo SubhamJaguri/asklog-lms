@@ -1,17 +1,17 @@
 /*
- * The catalog functions' answers (lib/catalogWire.ts) turned into what the
+ * The catalog functions' answers (@asklog-lms/contracts) turned into what the
  * pages draw (lib/types.ts). Anything the api does not send yet (a section
  * count per stream, the course's modules) is left out rather than invented.
  */
 import type {
-  WireCourse,
-  WireSearchOutput,
-  WireSection,
-  WireTopicOutput,
-  WireTopicsOutput,
-  WireVideo,
-  WireVideoOutput,
-} from "./catalogWire";
+  CourseSummary as CatalogCourse,
+  SearchOutput,
+  SectionSummary,
+  TopicOutput,
+  TopicsOutput,
+  VideoOutput,
+  VideoSummary,
+} from "@asklog-lms/contracts";
 import { newestFirst, sectionLength } from "./sections";
 import type {
   Category,
@@ -29,7 +29,7 @@ import type {
   Video,
 } from "./types";
 
-export function toVideo(v: WireVideo): Video {
+export function toVideo(v: VideoSummary): Video {
   return {
     id: v.id,
     externalId: v.externalId,
@@ -40,7 +40,7 @@ export function toVideo(v: WireVideo): Video {
   };
 }
 
-export function toSection(s: WireSection): Section {
+export function toSection(s: SectionSummary): Section {
   return {
     id: s.id,
     video: toVideo(s.video),
@@ -54,7 +54,7 @@ export function toSection(s: WireSection): Section {
   };
 }
 
-export function toCourse(c: WireCourse): CourseSummary {
+export function toCourse(c: CatalogCourse): CourseSummary {
   return {
     slug: c.slug,
     title: c.title,
@@ -83,7 +83,7 @@ const DAYS: Record<TimeFilter, number> = { any: Infinity, month: 31, quarter: 92
  * filters by level; length and date filter here, so a page can yield fewer
  * hits than it had rows (lib/api.ts reads on until it has enough).
  */
-export function refineHits(query: SearchQuery, out: WireSearchOutput, now = Date.now()): SearchHit[] {
+export function refineHits(query: SearchQuery, out: SearchOutput, now = Date.now()): SearchHit[] {
   const [min, max] = LENGTHS[query.length ?? "any"];
   const since = now - DAYS[query.time ?? "any"] * 86_400_000;
   return out.results
@@ -120,7 +120,7 @@ export function searchResponse(query: SearchQuery, found: SearchHit[], nextOffse
 export const OTHER_CATEGORY = { slug: "uncategorized", name: "Other topics" } as const;
 
 /** Categories in the streamer's order, each with its topics by name; uncategorized topics go under "Other topics". */
-export function toCategories(out: WireTopicsOutput): Category[] {
+export function toCategories(out: TopicsOutput): Category[] {
   const known = new Set(out.categories.map((c) => c.slug));
   const ref = ({ slug, name }: { slug: string; name: string }) => ({ slug, name });
   const filed = [...out.categories]
@@ -156,7 +156,7 @@ function streamsOf(sections: Section[]): Stream[] {
   return [...byVideo.values()].sort((a, b) => newestFirst(a.publishedAt, b.publishedAt));
 }
 
-export function toTopic(out: WireTopicOutput): TopicDetail {
+export function toTopic(out: TopicOutput): TopicDetail {
   const sections = out.sections.map(toSection);
   return {
     slug: out.topic.slug,
@@ -176,7 +176,7 @@ export function toTopic(out: WireTopicOutput): TopicDetail {
   };
 }
 
-export function toStream(out: WireVideoOutput): StreamDetail {
+export function toStream(out: VideoOutput): StreamDetail {
   return {
     ...toVideo(out.video),
     sectionCount: out.sections.length,
@@ -184,4 +184,20 @@ export function toStream(out: WireVideoOutput): StreamDetail {
     summary: out.video.description.split(/\n\s*\n/)[0]?.trim() ?? "",
     sections: out.sections.map(toSection),
   };
+}
+
+/*
+ * Asked of the catalog and not in the contract yet: `catalog/stats` ({} in)
+ * and `catalog/videos` ({ kind?, limit, offset } in, newest first). They move
+ * to @asklog-lms/contracts with the functions.
+ */
+export interface StatsOutput {
+  streams: number;
+  totalSeconds: number;
+  sections: number;
+}
+
+export interface VideosOutput {
+  videos: (VideoSummary & { sectionCount: number })[];
+  page: { limit: number; offset: number; hasMore: boolean };
 }
