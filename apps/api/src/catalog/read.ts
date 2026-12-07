@@ -569,6 +569,6 @@ export async function listVideos(input: z.output<typeof videosInputSchema>): Pro
     .offset(input.offset);
   return {
     videos: rows.slice(0, input.limit).map(({ sectionCount: n, ...video }) => ({ ...toVideo(video), sectionCount: n })),
-    page: { limit: input.limit, offset: input.offset, hasMore: rows.length > input.limit },
+    page: { limit: input.limit, offset: input.offset, hasMore: rows.length > input.limit && nextPageReachable(input) },
   };
 }

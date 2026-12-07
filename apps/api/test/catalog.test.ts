@@ -360,6 +360,31 @@ describe("paging stops at the deepest page a caller may ask for", () => {
       await db().delete(sections).where(sql`${sections.title} like 'Zyzzyva %'`);
     }
   });
+
+  it("does the same for the video list", async () => {
+    const [channel] = await db().select({ channelId: videos.channelId }).from(videos).limit(1);
+    const many = Array.from({ length: 1002 }, (_, i) => ({
+      channelId: channel!.channelId,
+      externalId: `paging-${i}`,
+      kind: "upload" as const,
+      title: `Paging ${i}`,
+      publishedAt: new Date(Date.UTC(2020, 0, 1) + i * 60_000),
+      durationSeconds: 60,
+      privacyStatus: "public" as const,
+      embeddable: true,
+      availability: "available" as const,
+      playbackConfirmedAt: new Date(),
+      playbackConfirmedBy: "streamer",
+    }));
+    await db().insert(videos).values(many);
+    try {
+      expect((await ok<VideosOutput>("videos", { kind: "upload", limit: 1, offset: 999 })).page.hasMore).toBe(true);
+      expect((await ok<VideosOutput>("videos", { kind: "upload", limit: 1, offset: 1000 })).page.hasMore).toBe(false);
+      expect(await call("videos", { kind: "upload", limit: 1, offset: 1001 })).toMatchObject({ errorCode: "INVALID_INPUT" });
+    } finally {
+      await db().delete(videos).where(sql`${videos.externalId} like 'paging-%'`);
+    }
+  });
 });
 
 describe("catalog/stats and catalog/videos", () => {
