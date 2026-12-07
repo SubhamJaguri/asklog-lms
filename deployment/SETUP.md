@@ -388,9 +388,8 @@ digests it built.
 
 Before this step, on GitHub:
 
-- **Actions** -> the **Deploy** run on `main`: its promote job waits for
-  approval in the `production` environment (**Review deployments** ->
-  **Approve and deploy**). Once it is green, the repo has a `deploy` branch.
+- **Actions** -> the **Deploy** run on `main` is green, and the repo has a
+  `deploy` branch.
 - **Packages** -> `asklog-lms-api` and `asklog-lms-web` are **Public**, so the
   cluster pulls them with no credentials.
 
@@ -454,9 +453,9 @@ curl -sSI http://learn.asklog.ai/ | grep -iE "^(HTTP|location)"   # a permanent 
 ```
 
 From now on, every merge to `main` that touches the apps, their
-dependencies or `deployment/` (other than its Markdown) starts a deploy:
-Actions builds, and once a maintainer approves it the `deploy` branch moves
-and Argo CD rolls the pods. Docs-only merges do not start a deploy.
+dependencies or `deployment/` (other than its Markdown) deploys by itself:
+Actions builds, the `deploy` branch moves and Argo CD rolls the pods, with no
+manual approval. Docs-only merges do not start a deploy.
 
 ---
 
