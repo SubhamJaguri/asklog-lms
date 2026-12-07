@@ -5,15 +5,19 @@ import {
   coursesOutputSchema,
   searchInputSchema,
   searchOutputSchema,
+  statsInputSchema,
+  statsOutputSchema,
   topicInputSchema,
   topicOutputSchema,
   topicsInputSchema,
   topicsOutputSchema,
   videoInputSchema,
   videoOutputSchema,
+  videosInputSchema,
+  videosOutputSchema,
 } from "@asklog-lms/contracts";
 import type { z } from "zod";
-import { getCourse, getTopic, getVideo, listCourses, listTopics, search } from "../../catalog/read.js";
+import { getCourse, getStats, getTopic, getVideo, listCourses, listTopics, listVideos, search } from "../../catalog/read.js";
 import type { Budget } from "../../core/budget.js";
 import type { AnyApiFunction, PublicApiFunction } from "../../core/types.js";
 
@@ -46,4 +50,7 @@ export const functions: AnyApiFunction[] = [
   read("courses", coursesInputSchema, coursesOutputSchema, READ_BUDGET, listCourses),
   read("course", courseInputSchema, courseOutputSchema, READ_BUDGET, getCourse),
   read("video", videoInputSchema, videoOutputSchema, READ_BUDGET, getVideo),
+  read("videos", videosInputSchema, videosOutputSchema, READ_BUDGET, listVideos),
+  // Reused for a minute (src/catalog/read.ts), so most calls cost no query.
+  read("stats", statsInputSchema, statsOutputSchema, READ_BUDGET, () => getStats()),
 ];

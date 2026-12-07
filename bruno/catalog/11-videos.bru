@@ -1,0 +1,30 @@
+meta {
+  name: videos
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/catalog/videos
+  body: json
+  auth: none
+}
+
+body:json {
+  { "kind": "live", "limit": 5 }
+}
+
+tests {
+  test("lists visible live streams, newest first, with section counts", function () {
+    expect(res.body.status).to.equal("ok");
+    const { videos, page } = res.body.output;
+    expect(page.limit).to.equal(5);
+    expect(page.hasMore).to.be.a("boolean");
+    for (const video of videos) {
+      expect(video.kind).to.equal("live");
+      expect(video.sectionCount).to.be.a("number");
+    }
+    const dates = videos.map((v) => v.publishedAt);
+    expect(dates).to.eql([...dates].sort().reverse());
+  });
+}

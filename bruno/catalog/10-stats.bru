@@ -1,0 +1,23 @@
+meta {
+  name: stats
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/catalog/stats
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("answers the home page's headline numbers", function () {
+    expect(res.body.status).to.equal("ok");
+    const { streams, totalSeconds, sections } = res.body.output;
+    for (const n of [streams, totalSeconds, sections]) expect(n).to.be.a("number");
+  });
+}
