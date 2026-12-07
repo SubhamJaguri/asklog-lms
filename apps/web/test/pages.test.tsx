@@ -1,0 +1,214 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Home } from "@/components/Home";
+import { Search } from "@/components/Search";
+import { Topic } from "@/components/Topic";
+import { api } from "@/lib/api";
+import { router } from "./helpers/navigation";
+
+function at(url: string) {
+  window.history.replaceState(null, "", url);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  at("/");
+});
+
+describe("Home", () => {
+  it("offers the course in progress, courses and topics", async () => {
+    render(<Home />);
+    expect(await screen.findByText("Continue your course")).toBeTruthy();
+    // Until the course page ships, the lesson resumes at its moment on YouTube.
+    expect(screen.getByRole("link", { name: /Resume lesson/ }).getAttribute("href")).toBe(
+      "https://www.youtube.com/watch?v=g8xYFPCz1gY&t=10935s",
+    );
+    expect(screen.getByRole("heading", { name: "Courses" })).toBeTruthy();
+    // ...and courses show without a link to a page this build does not have.
+    expect(screen.queryByRole("link", { name: "Run Postgres in production on your own server" })).toBeNull();
+    expect(screen.getAllByText("Run Postgres in production on your own server").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Databases" }).getAttribute("href")).toBe("/topics#databases");
+  });
+
+  it("starts a first visit somewhere when no course is under way", async () => {
+    vi.spyOn(api, "progress").mockResolvedValue([]);
+    render(<Home />);
+    expect(await screen.findByText("New here? Pick a course, or just search.")).toBeTruthy();
+  });
+});
+
+function pageOf(ids: string[], query = "postgres") {
+  return {
+    query,
+    total: ids.length,
+    streamCount: 1,
+    totalSeconds: 60 * ids.length,
+    related: [],
+    suggestions: [],
+    hits: ids.map((id) => ({
+      section: {
+        id,
+        video: { id: "v", externalId: "pBhwsd6CHpM", title: "t", kind: "live" as const, publishedAt: "2026-10-23", durationSeconds: 30083 },
+        startSeconds: 60,
+        endSeconds: 120,
+        title: `Section ${id}`,
+        level: null,
+        topics: [],
+      },
+      quote: { at: null, parts: [{ text: query, matched: true }] },
+    })),
+  };
+}
+
+describe("Search", () => {
+  it("shows ranked sections for the query", async () => {
+    at("/search?q=postgres+connections");
+    render(<Search />);
+    const results = await screen.findAllByRole("article");
+    expect(results.length).toBe(5);
+    const first = within(results[0]!).getByRole("link", { name: /^Why serverless runs Postgres out of connections/ });
+    // Until the player ships, a section plays on YouTube from its start, in a new tab.
+    expect(first.getAttribute("href")).toBe("https://www.youtube.com/watch?v=pBhwsd6CHpM&t=8070s");
+    expect(first.getAttribute("target")).toBe("_blank");
+    expect(first.textContent).toContain("(opens in a new tab)");
+    expect(screen.getByRole("button", { name: /more sections/ })).toBeTruthy();
+  });
+
+  it("changes a filter in the address, so the result can be shared", async () => {
+    at("/search?q=postgres");
+    render(<Search />);
+    await screen.findAllByRole("article");
+    const levels = screen.getAllByRole("group").find((g) => g.getAttribute("aria-labelledby") === "level-label")!;
+    await userEvent.click(within(levels).getByRole("button", { name: "Advanced" }));
+    expect(router.replace).toHaveBeenCalledWith("/search?q=postgres&level=advanced", { scroll: false });
+  });
+
+  it("reads the api's next page when the matches in hand are all shown", async () => {
+    at("/search?q=postgres");
+    const hit = (id: string) => ({
+      section: {
+        id,
+        video: { id: "v", externalId: "pBhwsd6CHpM", title: "t", kind: "live" as const, publishedAt: "2026-10-23", durationSeconds: 30083 },
+        startSeconds: 60,
+        endSeconds: 120,
+        title: `Section ${id}`,
+        level: null,
+        topics: [],
+      },
+      quote: { at: null, parts: [{ text: "postgres", matched: true }] },
+    });
+    const answer = (ids: string[], nextOffset: number | null) => ({
+      query: "postgres",
+      total: ids.length,
+      streamCount: 1,
+      totalSeconds: 60 * ids.length,
+      hits: ids.map(hit),
+      related: [],
+      suggestions: [],
+      nextOffset,
+    });
+    const search = vi
+      .spyOn(api, "search")
+      .mockResolvedValueOnce(answer(["a", "b"], 50))
+      .mockResolvedValueOnce(answer(["c"], null));
+    render(<Search />);
+    expect(await screen.findAllByRole("article")).toHaveLength(2);
+    expect(screen.getByText(/^2\+$/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Show more sections" }));
+    expect(await screen.findAllByRole("article")).toHaveLength(3);
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ q: "postgres" }), 50);
+    expect(screen.queryByRole("button", { name: /more sections/ })).toBeNull();
+  });
+
+  it("keeps searching when the first batch holds no matches but more are left", async () => {
+    at("/search?q=postgres&length=short");
+    const empty = { query: "postgres", total: 0, streamCount: 0, totalSeconds: 0, hits: [], related: [], suggestions: [] };
+    const search = vi
+      .spyOn(api, "search")
+      .mockResolvedValueOnce({ ...empty, nextOffset: 200 })
+      .mockResolvedValueOnce({ ...pageOf(["found"]), nextOffset: null });
+    render(<Search />);
+    expect(await screen.findByText(/Nothing yet for/)).toBeTruthy();
+    expect(screen.queryByText(/No stream covers/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Keep searching" }));
+    expect(await screen.findAllByRole("article")).toHaveLength(1);
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ length: "short" }), 200);
+  });
+
+  it("drops a load-more answer for an earlier search", async () => {
+    at("/search?q=alpha");
+    let finishA: (value: Awaited<ReturnType<typeof api.search>>) => void = () => undefined;
+    vi.spyOn(api, "search").mockImplementation(async (query, offset) => {
+      if (query.q === "alpha" && offset === undefined) return { ...pageOf(["a1"], "alpha"), nextOffset: 50 };
+      if (query.q === "alpha") return new Promise((resolve) => (finishA = resolve));
+      if (offset === undefined) return { ...pageOf(["b1"], "beta"), nextOffset: 50 };
+      return { ...pageOf(["b2"], "beta"), nextOffset: null };
+    });
+    const view = render(<Search />);
+    await screen.findAllByRole("article");
+    await userEvent.click(screen.getByRole("button", { name: "Show more sections" }));
+    // Switch to another search before alpha's next page answers, and load beta's.
+    at("/search?q=beta");
+    view.rerender(<Search />);
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Show more sections" }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+    finishA({ ...pageOf(["a2"], "alpha"), nextOffset: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getAllByRole("article").map((a) => within(a).getByRole("heading").textContent)).toEqual([
+      expect.stringContaining("Section b1"),
+      expect.stringContaining("Section b2"),
+    ]);
+  });
+
+  it("does not promise close searches it does not have", async () => {
+    at("/search?q=nothing");
+    vi.spyOn(api, "search").mockResolvedValue({
+      query: "nothing",
+      total: 0,
+      streamCount: 0,
+      totalSeconds: 0,
+      hits: [],
+      related: [],
+      suggestions: [],
+      nextOffset: null,
+    });
+    render(<Search />);
+    expect(await screen.findByText("Nothing in the streams matches it yet.")).toBeTruthy();
+    expect(screen.queryByText(/These are close/)).toBeNull();
+  });
+
+  it("says when nothing matches", async () => {
+    at("/search?q=terraform+drift");
+    render(<Search />);
+    expect(await screen.findByText("No stream covers “terraform drift” yet")).toBeTruthy();
+  });
+
+  it("owns a failed search and offers a retry", async () => {
+    at("/search?q=postgres");
+    const search = vi.spyOn(api, "search").mockRejectedValueOnce(new Error("down"));
+    render(<Search />);
+    expect(await screen.findByText("Search did not answer")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findAllByRole("article")).not.toHaveLength(0);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Topic", () => {
+  it("lines the topic up in order and marks what is watched", async () => {
+    at("/topic?slug=postgres");
+    render(<Topic />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Postgres" })).toBeTruthy();
+    expect(screen.getAllByText("Watched")).toHaveLength(2);
+    expect(screen.getByText("Up next")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^All \d+ sections$/ })).toBeTruthy();
+  });
+
+  it("says when there is no such topic", async () => {
+    at("/topic?slug=nope");
+    render(<Topic />);
+    expect(await screen.findByText("No topic here")).toBeTruthy();
+  });
+});

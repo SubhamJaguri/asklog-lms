@@ -75,8 +75,13 @@ const SECTION: Section = {
 
 const QUOTE: Quote = {
   at: 8148,
-  text: "...every request opens a new connection, and Postgres only has so many to give...",
-  terms: ["connection", "postgres"],
+  parts: [
+    { text: "...every request opens a new ", matched: false },
+    { text: "connection", matched: true },
+    { text: ", and ", matched: false },
+    { text: "Postgres", matched: true },
+    { text: " only has so many to give...", matched: false },
+  ],
 };
 
 const SEGMENTS = [

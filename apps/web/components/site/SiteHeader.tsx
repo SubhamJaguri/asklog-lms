@@ -33,7 +33,8 @@ export function SiteHeader({ user, wide }: SiteHeaderProps) {
   const path = usePathname();
   const home = path === "/";
   return (
-    <header className={styles.header}>
+    // On a phone the search page brings its own bar (back and the field).
+    <header className={`${styles.header} ${path === "/search" ? styles.phoneHidden : ""}`}>
       <div className={`${wide ? "container-wide" : "container"} ${styles.inner}`}>
         <Logo />
         {home ? (

@@ -66,6 +66,14 @@
   min-width: 44px;
 }
 
+.small .segments {
+  padding-top: 0;
+}
+
+.small .bar {
+  height: 12px;
+}
+
 .hitbox {
   display: flex;
   align-items: center;

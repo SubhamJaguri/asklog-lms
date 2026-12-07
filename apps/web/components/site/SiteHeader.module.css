@@ -88,4 +88,8 @@
   .navEnd + .account {
     margin-left: auto;
   }
+
+  .phoneHidden {
+    display: none;
+  }
 }

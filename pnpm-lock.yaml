@@ -76,6 +76,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@asklog-lms/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@asklog-lms/design':
         specifier: workspace:*
         version: link:../../packages/design

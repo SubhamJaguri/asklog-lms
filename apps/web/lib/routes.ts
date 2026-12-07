@@ -5,4 +5,6 @@
  */
 export const PUBLIC_ROUTES: { path: string; changeFrequency: "daily" | "weekly"; priority: number }[] = [
   { path: "/", changeFrequency: "daily", priority: 1 },
+  { path: "/topics", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/courses", changeFrequency: "weekly", priority: 0.8 },
 ];
