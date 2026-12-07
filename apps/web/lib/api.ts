@@ -213,7 +213,16 @@ const rpcApi: Api = {
   },
   courseProgress: (slug) =>
     mine<CourseProgressOutput>("progress/course", { done: [], resume: null }, { slug } satisfies ProgressCourseInput),
-  section: (id) => maybe("catalog/section", { id }),
+  section: async (id) => {
+    try {
+      return await maybe<SectionDetail>("catalog/section", { id });
+    } catch (error) {
+      // Until the api offers catalog/section: a course lesson still plays its
+      // span without the transcript, and a section on its own reads as missing.
+      if (error instanceof ApiError && error.code === "UNKNOWN_FUNCTION") return null;
+      throw error;
+    }
+  },
   markLesson: async (lessonId, done) => {
     await call("progress/mark", { lessonId, done } satisfies ProgressMarkInput, signedInCall);
   },

@@ -6,6 +6,7 @@ import { PlayerView, type PlayerData } from "@/components/player/PlayerView";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { api } from "@/lib/api";
+import { signInHref } from "@/lib/auth";
 import { lessonsOf } from "@/lib/course";
 import { courseHref, lessonHref } from "@/lib/links";
 import type { Lesson, Section } from "@/lib/types";
@@ -101,14 +102,14 @@ export function Learn() {
 
   if (state.status === "loading") {
     return (
-      <main className={`container ${styles.statePage}`}>
+      <main className={`container-wide ${styles.statePage}`}>
         <LoadingState label="Loading the player" />
       </main>
     );
   }
   if (state.status === "error") {
     return (
-      <main className={`container ${styles.statePage}`}>
+      <main className={`container-wide ${styles.statePage}`}>
         <ErrorState
           title="This did not load"
           actions={
@@ -124,7 +125,7 @@ export function Learn() {
   }
   if (state.data.status === "missing") {
     return (
-      <main className={`container ${styles.statePage}`}>
+      <main className={`container-wide ${styles.statePage}`}>
         <EmptyState title="Nothing to play here" actions={<Button href="/">Search instead</Button>}>
           There is no lesson or section at this link. The course may have changed since it was shared.
         </EmptyState>
@@ -134,12 +135,12 @@ export function Learn() {
   if (state.data.status === "signed-out") {
     const { slug: courseSlug, lessonId: id } = state.data;
     return (
-      <main className={`container ${styles.statePage}`}>
+      <main className={`container-wide ${styles.statePage}`}>
         <EmptyState
           title="Sign in to follow this course"
           actions={
             <>
-              <Button variant="ink" href={`/sign-in?next=${encodeURIComponent(lessonHref(courseSlug, id))}`}>
+              <Button variant="ink" href={signInHref(lessonHref(courseSlug, id), "start-course")}>
                 Sign in
               </Button>
               <Button href={courseHref(courseSlug)}>See the course</Button>

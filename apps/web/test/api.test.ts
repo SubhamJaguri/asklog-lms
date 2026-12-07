@@ -166,6 +166,11 @@ describe("api client", () => {
     expect(await api.topic("nope")).toBeNull();
   });
 
+  it("reads a section as missing until the api offers catalog/section", async () => {
+    const { api } = await withApi(() => ({ status: "error", errorMessage: "No function", errorCode: "UNKNOWN_FUNCTION" }));
+    expect(await api.section("s1")).toBeNull();
+  });
+
   it("throws other errors, with their code", async () => {
     const { api } = await withApi(() => ({ status: "error", errorMessage: "Down", errorCode: "FORBIDDEN" }), 200);
     await expect(api.categories()).rejects.toMatchObject({ code: "FORBIDDEN" });

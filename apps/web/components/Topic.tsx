@@ -16,7 +16,7 @@ import { Timecode } from "@/components/ui/Timecode";
 import { VideoThumb } from "@/components/ui/VideoThumb";
 import { Button } from "@/components/ui/Button";
 import { api } from "@/lib/api";
-import { categoryHref, courseHref, playHref, topicHref } from "@/lib/links";
+import { categoryHref, courseHref, sectionHref, topicHref } from "@/lib/links";
 import { MaybeLink, SmartLink } from "@/components/ui/SmartLink";
 import type { CourseProgress, LadderStep, Level, Section, TopicDetail } from "@/lib/types";
 import { longVideo, newestFirst, sectionLength, sectionRange } from "@/lib/sections";
@@ -249,7 +249,7 @@ function Stat({ value, label }: { value: string; label: string }) {
 
 function LadderCard({ section, state }: { section: Section; state: "done" | "next" | "todo" }) {
   const seconds = sectionLength(section);
-  const href = playHref(section);
+  const href = sectionHref(section.id);
   return (
     <div className={styles.step}>
       <VideoThumb youtubeId={section.video.externalId} size="md" className={styles.stepThumb} />
@@ -357,7 +357,7 @@ function AllSections({ slug, first, firstNext, total }: AllSectionsProps) {
             {sorted.map((s) => (
               <tr key={s.id}>
                 <td>
-                  <SmartLink href={playHref(s)} className={styles.rowLink}>
+                  <SmartLink href={sectionHref(s.id)} className={styles.rowLink}>
                     <VideoThumb youtubeId={s.video.externalId} size="md" className={styles.rowThumb} />
                     <span>{s.title}</span>
                   </SmartLink>
@@ -375,7 +375,7 @@ function AllSections({ slug, first, firstNext, total }: AllSectionsProps) {
                 <td className={styles.play}>
                   <Timecode
                     seconds={s.startSeconds}
-                    href={playHref(s)}
+                    href={sectionHref(s.id)}
                     label={s.title}
                     hours={longVideo(s)}
                   />

@@ -21,9 +21,9 @@ describe("Home", () => {
   it("offers the course in progress, courses and topics", async () => {
     render(<Home />);
     expect(await screen.findByText("Continue your course")).toBeTruthy();
-    // Until the player ships, the lesson resumes at its moment on YouTube.
+    // The lesson resumes in the player, which picks up the saved place.
     expect(screen.getByRole("link", { name: /Resume lesson/ }).getAttribute("href")).toBe(
-      "https://www.youtube.com/watch?v=g8xYFPCz1gY&t=10935s",
+      "/learn?course=postgres-in-production&lesson=lesson-6",
     );
     expect(screen.getByRole("heading", { name: "Courses" })).toBeTruthy();
     // ...and each course links to its page.
@@ -113,10 +113,9 @@ describe("Search", () => {
     const results = await screen.findAllByRole("article");
     expect(results.length).toBe(5);
     const first = within(results[0]!).getByRole("link", { name: /^Why serverless runs Postgres out of connections/ });
-    // Until the player ships, a section plays on YouTube from its start, in a new tab.
-    expect(first.getAttribute("href")).toBe("https://www.youtube.com/watch?v=pBhwsd6CHpM&t=8070s");
-    expect(first.getAttribute("target")).toBe("_blank");
-    expect(first.textContent).toContain("(opens in a new tab)");
+    // A section plays in the section player, in the same tab.
+    expect(first.getAttribute("href")).toBe("/learn?section=oct23-serverless");
+    expect(first.getAttribute("target")).toBeNull();
     expect(screen.getByRole("button", { name: /more sections/ })).toBeTruthy();
   });
 

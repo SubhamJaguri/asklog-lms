@@ -42,11 +42,12 @@ describe("CourseView", () => {
     expect(first.getAttribute("href")).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=/);
   });
 
-  it("resumes the lesson at the saved place", () => {
+  it("resumes the lesson in the player", () => {
     render(<CourseView course={course} progress={progress} viewer={viewer} />);
-    const resume = screen.getByRole("link", { name: /Resume/ });
-    // Until the player ships, the lesson plays on YouTube from the saved place (3:04:02).
-    expect(resume.getAttribute("href")).toContain("&t=11042s");
+    // The player picks up the saved place itself.
+    expect(screen.getByRole("link", { name: /Resume/ }).getAttribute("href")).toBe(
+      "/learn?course=postgres-in-production&lesson=lesson-6",
+    );
   });
 
   it("offers no action when no lesson can play", () => {
