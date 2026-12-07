@@ -75,6 +75,9 @@ export function SignIn() {
   const sentHeading = useRef<HTMLHeadingElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const swapped = useRef(false);
+  // Counts email requests; "Use a different email" moves it on, so a send
+  // still in flight from before cannot bring the old confirmation back.
+  const request = useRef(0);
   useEffect(() => {
     if (!swapped.current) return;
     (sentTo ? sentHeading : emailInput).current?.focus();
@@ -108,9 +111,11 @@ export function SignIn() {
     const address = email.trim();
     setFailure(null);
     setPending("email");
+    const sent = ++request.current;
     const { error } = await authClient.signIn
       .magicLink({ email: address, callbackURL: returnTo, errorCallbackURL: errorTo })
       .catch(() => ({ error: NO_ANSWER }));
+    if (sent !== request.current) return;
     setPending(null);
     if (error) {
       setFailure(describeFailure(error));
@@ -167,7 +172,9 @@ export function SignIn() {
                   variant="ghost"
                   block
                   onClick={() => {
+                    request.current++;
                     swapped.current = true;
+                    setPending(null);
                     setSentTo(null);
                     setFailure(null);
                   }}

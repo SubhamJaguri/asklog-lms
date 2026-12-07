@@ -18,6 +18,26 @@ describe("safeNext", () => {
     expect(safeNext("/\t/evil.example")).toBe("/");
   });
 
+  it("refuses a path that normalizes to another site", () => {
+    const attempts = [
+      "//evil.example",
+      "/\\evil.example",
+      "/.//evil.example/x",
+      "/./\\evil.example",
+      "/x/..//evil.example",
+      "/%2e//evil.example",
+      "/%2E%2E//evil.example",
+      "/%2F%2Fevil.example",
+      "/%5C%5Cevil.example",
+    ];
+    for (const next of attempts) {
+      const kept = safeNext(next);
+      expect(kept.startsWith("//"), next).toBe(false);
+      expect(new URL(kept, "https://learn.asklog.ai").origin, next).toBe("https://learn.asklog.ai");
+    }
+    expect(safeNext("/.//evil.example/x")).toBe("/");
+  });
+
   it("sends anything else home", () => {
     for (const next of [null, undefined, "", "courses", "https://evil.example", "//evil.example", "/\\evil.example"]) {
       expect(safeNext(next)).toBe("/");

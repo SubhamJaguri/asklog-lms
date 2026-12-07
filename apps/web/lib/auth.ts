@@ -40,7 +40,7 @@ const SAME_SITE = "https://same-site.invalid";
 /**
  * Where to go after signing in, from a `next` parameter. It is resolved as the
  * browser would resolve it, and only a path on this site counts, so a crafted
- * link (`//host`, `/\host`, a tab inside `//`) cannot send the learner
+ * link (`//host`, `/\host`, `/.//host`, a tab inside `//`) cannot send the learner
  * elsewhere. Returns the normalized path, query and fragment.
  */
 export function safeNext(next: string | null | undefined): string {
@@ -52,7 +52,11 @@ export function safeNext(next: string | null | undefined): string {
     return "/";
   }
   if (url.origin !== SAME_SITE) return "/";
-  return url.pathname + url.search + url.hash;
+  // `/.//host` normalizes to the path `//host`, which on its own means another site.
+  if (url.pathname.startsWith("//")) return "/";
+  const path = url.pathname + url.search + url.hash;
+  // What the router is given must itself stay on this site.
+  return new URL(path, SAME_SITE).origin === SAME_SITE ? path : "/";
 }
 
 /** The sign-in page, returning to `next` afterwards. */

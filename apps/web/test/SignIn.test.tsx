@@ -54,4 +54,24 @@ describe("SignIn", () => {
     await userEvent.click(screen.getByRole("button", { name: "Use a different email" }));
     expect(document.activeElement).toBe(screen.getByLabelText("Email"));
   });
+
+  it("ignores a resend that finishes after the learner chose a different email", async () => {
+    magicLink.mockResolvedValueOnce({ data: { status: true }, error: null });
+    let finishResend: (value: unknown) => void = () => undefined;
+    magicLink.mockReturnValueOnce(new Promise((resolve) => (finishResend = resolve)));
+    render(<SignIn />);
+    await sendTo("old@example.com");
+    await screen.findByRole("heading", { name: "Check your email" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Send it again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use a different email" }));
+    const field = screen.getByLabelText("Email");
+    expect(document.activeElement).toBe(field);
+
+    finishResend({ data: { status: true }, error: null });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
+    expect(document.activeElement).toBe(field);
+    expect(screen.getByRole("button", { name: "Email me a sign-in link" }).hasAttribute("disabled")).toBe(false);
+  });
 });
