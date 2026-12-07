@@ -1,0 +1,21 @@
+meta {
+  name: video refuses a YouTube id
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/catalog/video
+  body: json
+  auth: none
+}
+
+body:json {
+  { "id": "dQw4w9WgXcQ" }
+}
+
+tests {
+  test("answers INVALID_INPUT: the id is the catalog's, not YouTube's", function () {
+    expect(res.body.errorCode).to.equal("INVALID_INPUT");
+  });
+}

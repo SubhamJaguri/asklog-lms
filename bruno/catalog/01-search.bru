@@ -1,0 +1,29 @@
+meta {
+  name: search
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/catalog/search
+  body: json
+  auth: none
+}
+
+body:json {
+  { "query": "argo cd sync" }
+}
+
+tests {
+  test("answers ranked sections with their video, topics and matched words", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("ok");
+    const { results, page } = res.body.output;
+    expect(results.length).to.be.greaterThan(0);
+    expect(page.offset).to.equal(0);
+    const [hit] = results;
+    expect(hit.section.startSeconds).to.be.a("number");
+    expect(hit.section.video.externalId).to.be.a("string");
+    expect(hit.match.some((part) => part.matched)).to.equal(true);
+  });
+}

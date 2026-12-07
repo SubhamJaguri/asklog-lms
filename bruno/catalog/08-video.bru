@@ -1,0 +1,24 @@
+meta {
+  name: video
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/catalog/video
+  body: json
+  auth: none
+}
+
+body:json {
+  { "id": "{{videoId}}" }
+}
+
+tests {
+  test("answers the video with its chapters and sections", function () {
+    expect(res.body.status).to.equal("ok");
+    expect(res.body.output.video.id).to.equal(bru.getVar("videoId"));
+    expect(res.body.output.video.chapters).to.be.an("array");
+    expect(res.body.output.sections).to.be.an("array");
+  });
+}

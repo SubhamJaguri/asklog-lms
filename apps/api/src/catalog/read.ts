@@ -1,0 +1,470 @@
+/**
+ * The catalog's public reads, as viewers see it (vision.md: search, topic
+ * and course pages are open without an account).
+ *
+ * Every read goes through `videoVisible` and `sectionVisible`: a video shows
+ * only while it is available, its playback is confirmed by the streamer
+ * (members-only videos look public from outside) and it is not excluded; a
+ * section shows only when approved and its video shows. Topics and topic
+ * tags show when approved, courses when published.
+ */
+import type {
+  CourseModule,
+  CourseOutput,
+  CourseSummary,
+  CoursesOutput,
+  Lesson,
+  LessonUnavailableReason,
+  MatchPart,
+  SearchInput,
+  SearchOutput,
+  SectionSummary,
+  TopicOutput,
+  TopicRef,
+  TopicsOutput,
+  VideoOutput,
+  VideoSummary,
+} from "@asklog-lms/contracts";
+import { and, asc, count, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { ApiError } from "../core/errors.js";
+import { db } from "../db/client.js";
+import {
+  categories,
+  courseModules,
+  courses,
+  lessons,
+  sectionTopics,
+  sections,
+  topicPrerequisites,
+  topics,
+  videos,
+} from "../db/schema.js";
+
+export const videoVisible: SQL = and(
+  eq(videos.availability, "available"),
+  isNotNull(videos.playbackConfirmedAt),
+  eq(videos.excluded, false),
+)!;
+
+/** Needs `videos` joined on the section's video. */
+export const sectionVisible: SQL = and(eq(sections.status, "approved"), videoVisible)!;
+
+const topicTagVisible: SQL = and(eq(sectionTopics.status, "approved"), eq(topics.status, "approved"))!;
+
+/** By name, ignoring case, whatever the database's collation. */
+function byName(column: typeof topics.name | typeof categories.name): SQL {
+  return sql`lower(${column}), ${column}`;
+}
+
+const videoColumns = {
+  id: videos.id,
+  externalId: videos.externalId,
+  kind: videos.kind,
+  title: videos.title,
+  publishedAt: videos.publishedAt,
+  durationSeconds: videos.durationSeconds,
+  thumbnailUrl: videos.thumbnailUrl,
+};
+
+const sectionColumns = {
+  id: sections.id,
+  title: sections.title,
+  summary: sections.summary,
+  level: sections.level,
+  startSeconds: sections.startSeconds,
+  endSeconds: sections.endSeconds,
+  isPick: sections.isPick,
+};
+
+type VideoRow = Omit<VideoSummary, "publishedAt"> & { publishedAt: Date | null };
+type SectionRow = Omit<SectionSummary, "video" | "topics">;
+
+function toVideo(row: VideoRow): VideoSummary {
+  return { ...row, publishedAt: iso(row.publishedAt) };
+}
+
+function iso(date: Date | null): string | null {
+  return date ? date.toISOString() : null;
+}
+
+/** A span's length: to its end, or to its video's end when it has none (null when neither is known). */
+function spanSeconds(start: number, end: number | null, videoSeconds: number | null): number {
+  const stop = end ?? videoSeconds;
+  return stop === null ? 0 : Math.max(0, stop - start);
+}
+
+/** Section rows with their videos, each given its visible topics. */
+async function withTopics(rows: { section: SectionRow; video: VideoRow }[]): Promise<SectionSummary[]> {
+  const ids = rows.map((r) => r.section.id);
+  const tags = ids.length
+    ? await db()
+        .select({ sectionId: sectionTopics.sectionId, slug: topics.slug, name: topics.name })
+        .from(sectionTopics)
+        .innerJoin(topics, eq(topics.id, sectionTopics.topicId))
+        .where(and(inArray(sectionTopics.sectionId, ids), topicTagVisible))
+        .orderBy(byName(topics.name))
+    : [];
+  return rows.map(({ section, video }) => ({
+    ...section,
+    video: toVideo(video),
+    topics: tags.filter((t) => t.sectionId === section.id).map(({ slug, name }) => ({ slug, name })),
+  }));
+}
+
+function visibleSections() {
+  return db()
+    .select({ section: sectionColumns, video: videoColumns })
+    .from(sections)
+    .innerJoin(videos, eq(videos.id, sections.videoId));
+}
+
+// catalog/search -------------------------------------------------------------
+
+// Control characters around each match: they cannot occur in a transcript,
+// so splitting on them is exact, and no markup reaches a client.
+const MATCH_START = "\u0001";
+const MATCH_STOP = "\u0002";
+const HEADLINE_OPTIONS = `StartSel=${MATCH_START}, StopSel=${MATCH_STOP}, MaxWords=30, MinWords=12, MaxFragments=1`;
+
+export async function search(input: Required<Omit<SearchInput, "level">> & Pick<SearchInput, "level">): Promise<SearchOutput> {
+  const query = sql`websearch_to_tsquery('english', ${input.query})`;
+  const where = and(
+    sectionVisible,
+    sql`${sections.searchVector} @@ ${query}`,
+    input.level ? eq(sections.level, input.level) : undefined,
+  );
+  // The streamer's pick ranks as if it matched half again as well (vision.md, ranking signals).
+  const rank = sql<number>`ts_rank_cd(${sections.searchVector}, ${query}) * (case when ${sections.isPick} then 1.5 else 1 end)`;
+  const passage = sql<string>`ts_headline('english', coalesce(${sections.transcriptText}, ${sections.summary}, ${sections.title}), ${query}, ${HEADLINE_OPTIONS})`;
+
+  const [rows, [totals]] = await Promise.all([
+    db()
+      .select({ section: sectionColumns, video: videoColumns, passage })
+      .from(sections)
+      .innerJoin(videos, eq(videos.id, sections.videoId))
+      .where(where)
+      // Ties go to the newer video: tools change (vision.md, freshness).
+      .orderBy(desc(rank), sql`${videos.publishedAt} desc nulls last`, asc(sections.startSeconds), asc(sections.id))
+      .limit(input.limit)
+      .offset(input.offset),
+    db().select({ total: count() }).from(sections).innerJoin(videos, eq(videos.id, sections.videoId)).where(where),
+  ]);
+  const summaries = await withTopics(rows);
+  return {
+    results: summaries.map((section, i) => ({ section, match: matchParts(rows[i]!.passage) })),
+    page: { limit: input.limit, offset: input.offset, total: totals?.total ?? 0 },
+  };
+}
+
+function matchParts(passage: string): MatchPart[] {
+  const parts: MatchPart[] = [];
+  for (const piece of passage.split(MATCH_START)) {
+    const stop = piece.indexOf(MATCH_STOP);
+    if (stop === -1) {
+      if (piece) parts.push({ text: piece, matched: false });
+      continue;
+    }
+    parts.push({ text: piece.slice(0, stop), matched: true });
+    const rest = piece.slice(stop + 1);
+    if (rest) parts.push({ text: rest, matched: false });
+  }
+  return parts;
+}
+
+// catalog/topics -------------------------------------------------------------
+
+/** Visible sections tagged with the topic `topicId` names (a column or a value). */
+function visibleSectionCount(topicId: SQL | string): SQL<number> {
+  return sql<number>`(
+    select count(*)::int from ${sectionTopics}
+    join ${sections} on ${sections.id} = ${sectionTopics.sectionId}
+    join ${videos} on ${videos.id} = ${sections.videoId}
+    where ${sectionTopics.topicId} = ${topicId} and ${sectionTopics.status} = 'approved' and ${sectionVisible}
+  )`;
+}
+
+export async function listTopics(): Promise<TopicsOutput> {
+  const [categoryRows, topicRows] = await Promise.all([
+    db()
+      .select({ slug: categories.slug, name: categories.name, position: categories.position })
+      .from(categories)
+      .orderBy(asc(categories.position), byName(categories.name)),
+    db()
+      .select({
+        slug: topics.slug,
+        name: topics.name,
+        description: topics.description,
+        categorySlug: categories.slug,
+        categoryName: categories.name,
+        sectionCount: visibleSectionCount(sql`${topics.id}`),
+      })
+      .from(topics)
+      .leftJoin(categories, eq(categories.id, topics.categoryId))
+      .where(eq(topics.status, "approved"))
+      .orderBy(byName(topics.name)),
+  ]);
+  return {
+    categories: categoryRows,
+    topics: topicRows.map(({ categorySlug, categoryName, ...topic }) => ({
+      ...topic,
+      category: categorySlug && categoryName ? { slug: categorySlug, name: categoryName } : null,
+    })),
+  };
+}
+
+// catalog/topic --------------------------------------------------------------
+
+const RELATED_TOPICS = 6;
+
+export async function getTopic(input: { slug: string; limit: number; offset: number }): Promise<TopicOutput> {
+  const [topic] = await db()
+    .select({
+      id: topics.id,
+      slug: topics.slug,
+      name: topics.name,
+      description: topics.description,
+      aliases: topics.aliases,
+      parentId: topics.parentId,
+      categorySlug: categories.slug,
+      categoryName: categories.name,
+    })
+    .from(topics)
+    .leftJoin(categories, eq(categories.id, topics.categoryId))
+    .where(and(eq(topics.slug, input.slug), eq(topics.status, "approved")));
+  if (!topic) throw new ApiError("No such topic.", "NOT_FOUND");
+
+  const tagged = and(
+    sectionVisible,
+    sql`exists (select 1 from ${sectionTopics} where ${sectionTopics.sectionId} = ${sections.id} and ${sectionTopics.topicId} = ${topic.id} and ${sectionTopics.status} = 'approved')`,
+  );
+
+  const [parent, prerequisites, ladderRows, sectionRows, [stats], related, courseIds] = await Promise.all([
+    topic.parentId
+      ? db()
+          .select({ slug: topics.slug, name: topics.name })
+          .from(topics)
+          .where(and(eq(topics.id, topic.parentId), eq(topics.status, "approved")))
+          .then((rows) => rows[0] ?? null)
+      : null,
+    db()
+      .select({ slug: topics.slug, name: topics.name })
+      .from(topicPrerequisites)
+      .innerJoin(topics, eq(topics.id, topicPrerequisites.prerequisiteId))
+      .where(and(eq(topicPrerequisites.topicId, topic.id), eq(topics.status, "approved")))
+      .orderBy(byName(topics.name)),
+    visibleSections()
+      .innerJoin(sectionTopics, and(eq(sectionTopics.sectionId, sections.id), eq(sectionTopics.topicId, topic.id)))
+      .where(and(sectionVisible, eq(sectionTopics.status, "approved"), isNotNull(sectionTopics.ladderPosition)))
+      .orderBy(asc(sectionTopics.ladderPosition)),
+    visibleSections()
+      .where(tagged)
+      .orderBy(sql`${videos.publishedAt} desc nulls last`, asc(sections.startSeconds), asc(sections.id))
+      .limit(input.limit)
+      .offset(input.offset),
+    db()
+      .select({
+        sections: count(),
+        videos: sql<number>`count(distinct ${videos.id})::int`,
+        totalSeconds: sql<number>`coalesce(sum(greatest(coalesce(${sections.endSeconds}, ${videos.durationSeconds}) - ${sections.startSeconds}, 0)), 0)::int`,
+        lastCoveredAt: sql<Date | null>`max(${videos.publishedAt})`.mapWith((value) => (value ? new Date(value) : null)),
+      })
+      .from(sections)
+      .innerJoin(videos, eq(videos.id, sections.videoId))
+      .where(tagged),
+    relatedTopics(topic.id),
+    db()
+      .selectDistinct({ id: courseModules.courseId })
+      .from(lessons)
+      .innerJoin(courseModules, eq(courseModules.id, lessons.moduleId))
+      .innerJoin(sectionTopics, and(eq(sectionTopics.sectionId, lessons.sectionId), eq(sectionTopics.topicId, topic.id)))
+      .where(eq(sectionTopics.status, "approved")),
+  ]);
+
+  const [ladder, sectionList, courseList] = await Promise.all([
+    withTopics(ladderRows),
+    withTopics(sectionRows),
+    courseSummaries(courseIds.map((c) => c.id)),
+  ]);
+
+  return {
+    topic: {
+      slug: topic.slug,
+      name: topic.name,
+      description: topic.description,
+      aliases: topic.aliases,
+      category: topic.categorySlug && topic.categoryName ? { slug: topic.categorySlug, name: topic.categoryName } : null,
+      parent,
+    },
+    stats: {
+      sections: stats?.sections ?? 0,
+      videos: stats?.videos ?? 0,
+      totalSeconds: stats?.totalSeconds ?? 0,
+      lastCoveredAt: iso(stats?.lastCoveredAt ?? null),
+    },
+    prerequisites,
+    ladder,
+    sections: sectionList,
+    sectionsPage: { limit: input.limit, offset: input.offset, total: stats?.sections ?? 0 },
+    related,
+    courses: courseList,
+  };
+}
+
+/** Topics tagged on the same visible sections, most shared first. */
+async function relatedTopics(topicId: string): Promise<TopicRef[]> {
+  const rows = await db().execute<{ slug: string; name: string }>(sql`
+    select other.slug, other.name
+    from ${sectionTopics} mine
+    join ${sectionTopics} theirs on theirs.section_id = mine.section_id and theirs.topic_id <> mine.topic_id
+    join ${topics} other on other.id = theirs.topic_id
+    join ${sections} on ${sections.id} = mine.section_id
+    join ${videos} on ${videos.id} = ${sections.videoId}
+    where mine.topic_id = ${topicId}
+      and mine.status = 'approved' and theirs.status = 'approved' and other.status = 'approved'
+      and ${sectionVisible}
+    group by other.id, other.slug, other.name
+    order by count(*) desc, lower(other.name), other.name
+    limit ${RELATED_TOPICS}
+  `);
+  return rows.map(({ slug, name }) => ({ slug, name }));
+}
+
+// catalog/courses and catalog/course ------------------------------------------
+
+type LessonRow = Awaited<ReturnType<typeof lessonRows>>[number];
+
+/** Every lesson of the courses, in order, with its section and video as stored. */
+function lessonRows(courseIds: string[]) {
+  return db()
+    .select({
+      id: lessons.id,
+      courseId: courseModules.courseId,
+      moduleId: courseModules.id,
+      moduleTitle: courseModules.title,
+      modulePosition: courseModules.position,
+      position: lessons.position,
+      kind: lessons.kind,
+      title: lessons.title,
+      sectionId: sections.id,
+      sectionTitle: sections.title,
+      sectionStatus: sections.status,
+      startSeconds: sections.startSeconds,
+      endSeconds: sections.endSeconds,
+      video: videoColumns,
+      availability: videos.availability,
+      unavailableReason: videos.unavailableReason,
+      confirmed: sql<boolean>`${videos.playbackConfirmedAt} is not null`,
+      excluded: videos.excluded,
+    })
+    .from(lessons)
+    .innerJoin(courseModules, eq(courseModules.id, lessons.moduleId))
+    .leftJoin(sections, eq(sections.id, lessons.sectionId))
+    .innerJoin(videos, sql`${videos.id} = coalesce(${lessons.videoId}, ${sections.videoId})`)
+    .where(inArray(courseModules.courseId, courseIds))
+    .orderBy(asc(courseModules.position), asc(lessons.position));
+}
+
+function lessonUnavailable(row: LessonRow): LessonUnavailableReason | null {
+  if (row.availability === "unavailable") return row.unavailableReason ?? "hidden";
+  if (row.excluded || !row.confirmed) return "hidden";
+  if (row.kind === "section" && row.sectionStatus !== "approved") return "hidden";
+  return null;
+}
+
+function toLesson(row: LessonRow): Lesson {
+  const reason = lessonUnavailable(row);
+  const isSection = row.kind === "section";
+  return {
+    id: row.id,
+    position: row.position,
+    kind: row.kind,
+    title: row.title ?? (isSection ? row.sectionTitle : null) ?? row.video.title,
+    available: reason === null,
+    unavailableReason: reason,
+    startSeconds: isSection ? row.startSeconds : null,
+    endSeconds: isSection ? row.endSeconds : null,
+    sectionId: isSection ? row.sectionId : null,
+    video: toVideo(row.video),
+  };
+}
+
+/** Published courses by id, newest first, with their lesson counts and lengths. */
+async function courseSummaries(ids?: string[]): Promise<(CourseSummary & { id: string; description: string })[]> {
+  if (ids && ids.length === 0) return [];
+  const rows = await db()
+    .select({
+      id: courses.id,
+      slug: courses.slug,
+      title: courses.title,
+      goal: courses.goal,
+      description: courses.description,
+      level: courses.level,
+      coverUrl: courses.coverUrl,
+      publishedAt: courses.publishedAt,
+    })
+    .from(courses)
+    .where(and(eq(courses.status, "published"), ids ? inArray(courses.id, ids) : undefined))
+    .orderBy(desc(courses.publishedAt), asc(courses.slug));
+  const all = rows.length ? await lessonRows(rows.map((r) => r.id)) : [];
+  return rows.map((course) => {
+    const mine = all.filter((l) => l.courseId === course.id);
+    const playable = mine.filter((l) => lessonUnavailable(l) === null);
+    return {
+      ...course,
+      publishedAt: course.publishedAt!.toISOString(),
+      lessonCount: mine.length,
+      totalSeconds: playable.reduce(
+        (sum, l) =>
+          sum + (l.kind === "section" ? spanSeconds(l.startSeconds!, l.endSeconds, l.video.durationSeconds) : (l.video.durationSeconds ?? 0)),
+        0,
+      ),
+      streamCount: new Set(playable.filter((l) => l.video.kind === "live").map((l) => l.video.id)).size,
+    };
+  });
+}
+
+export async function listCourses(): Promise<CoursesOutput> {
+  const list = await courseSummaries();
+  return { courses: list.map(({ id: _id, description: _description, ...summary }) => summary) };
+}
+
+export async function getCourse(input: { slug: string }): Promise<CourseOutput> {
+  const [found] = await db()
+    .select({ id: courses.id })
+    .from(courses)
+    .where(and(eq(courses.slug, input.slug), eq(courses.status, "published")));
+  if (!found) throw new ApiError("No such course.", "NOT_FOUND");
+  const [[course], rows, moduleRows] = await Promise.all([
+    courseSummaries([found.id]),
+    lessonRows([found.id]),
+    db()
+      .select({ id: courseModules.id, position: courseModules.position, title: courseModules.title })
+      .from(courseModules)
+      .where(eq(courseModules.courseId, found.id))
+      .orderBy(asc(courseModules.position)),
+  ]);
+  const { id: _id, ...summary } = course!;
+  const modules: CourseModule[] = moduleRows.map((m) => ({
+    ...m,
+    lessons: rows.filter((r) => r.moduleId === m.id).map(toLesson),
+  }));
+  return { course: summary, modules };
+}
+
+// catalog/video --------------------------------------------------------------
+
+export async function getVideo(input: { id: string }): Promise<VideoOutput> {
+  const [video] = await db()
+    .select({ ...videoColumns, description: videos.description, chapters: videos.chapters })
+    .from(videos)
+    .where(and(eq(videos.id, input.id), videoVisible));
+  if (!video) throw new ApiError("No such video.", "NOT_FOUND");
+  const rows = await visibleSections()
+    .where(and(eq(sections.videoId, video.id), sectionVisible))
+    .orderBy(asc(sections.startSeconds));
+  const { description, chapters, ...summary } = video;
+  return {
+    video: { ...toVideo(summary), description, chapters },
+    sections: await withTopics(rows),
+  };
+}
