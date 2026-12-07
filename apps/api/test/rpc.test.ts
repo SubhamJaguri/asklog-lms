@@ -105,6 +105,10 @@ describe("POST /<group>/<name>", () => {
     expect((await post("test/admin", {}, "admin")).body).toEqual({ status: "ok", output: { ok: true } });
   });
 
+  it("checks who may call before the input", async () => {
+    expect((await post("test/me", { unexpected: "x".repeat(10) })).body).toMatchObject({ errorCode: "UNAUTHENTICATED" });
+  });
+
   it("passes on a refusal's message and code, and hides anything else", async () => {
     expect((await post("test/missing", {})).body).toEqual({
       status: "error",

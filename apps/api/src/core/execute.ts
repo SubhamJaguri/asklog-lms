@@ -2,21 +2,21 @@ import { ApiError } from "./errors.js";
 import { isPublic, type AnyApiFunction, type Envelope, type RequestContext } from "./types.js";
 
 /**
- * Runs one function end to end: auth, input validation, the function itself,
+ * Runs one function end to end: who may call, input validation, the function,
  * output validation. Never throws: every outcome is an envelope, so one
  * failing call in a batch leaves the others alone.
  */
 export async function executeFunction(fn: AnyApiFunction, rawInput: unknown, ctx: RequestContext): Promise<Envelope> {
   try {
-    const input = parseInput(fn, rawInput);
     let output: unknown;
     if (isPublic(fn)) {
-      output = await fn.run(input, ctx);
+      output = await fn.run(parseInput(fn, rawInput), ctx);
     } else {
+      // Who may call comes first, so a caller who may not learns nothing about the input.
       const { caller } = ctx;
       if (!caller) throw new ApiError("Sign in to do this.", "UNAUTHENTICATED");
       if (fn.auth === "admin" && caller.role !== "admin") throw new ApiError("Only an admin can do this.", "FORBIDDEN");
-      output = await fn.run(input, { ...ctx, caller });
+      output = await fn.run(parseInput(fn, rawInput), { ...ctx, caller });
     }
     return { status: "ok", output: fn.outputSchema.parse(output) };
   } catch (error) {
