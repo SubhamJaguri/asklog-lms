@@ -1,5 +1,6 @@
 import type { UserRole } from "@asklog-lms/contracts";
 import type { z } from "zod";
+import type { Budget } from "./budget.js";
 
 export type { ApiErrorCode, Envelope } from "@asklog-lms/contracts";
 
@@ -13,6 +14,8 @@ export interface Caller {
 export interface RequestContext {
   /** The signed-in account, or null when no one is. */
   caller: Caller | null;
+  /** Who is calling, for request budgets: the client's IP address, when known. */
+  client?: string;
 }
 
 export interface AuthenticatedContext extends RequestContext {
@@ -27,6 +30,8 @@ interface ApiFunctionShape<In, Out> {
   name: string;
   inputSchema: z.ZodType<In>;
   outputSchema: z.ZodType<Out>;
+  /** Calls a minute allowed, per client and in all (./budget.ts); unlimited when absent. */
+  budget?: Budget;
 }
 
 export interface ProtectedApiFunction<In, Out> extends ApiFunctionShape<In, Out> {

@@ -14,9 +14,10 @@ import type {
   VideoOutput,
 } from "@asklog-lms/contracts";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
+import { resetBudgets } from "../src/core/budget.js";
 import { db } from "../src/db/client.js";
 import { sections, videos } from "../src/db/schema.js";
 import { functions } from "../src/functions/index.js";
@@ -33,6 +34,9 @@ beforeAll(async () => {
   await new Promise((resolve) => server.once("listening", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
+
+// Every test starts with the request budgets unspent (they are tested in catalog-budget.test.ts).
+beforeEach(() => resetBudgets());
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
@@ -73,14 +77,23 @@ describe("catalog/search", () => {
     expect(hit!.match.filter((p) => p.matched).map((p) => p.text.toLowerCase())).toEqual(
       expect.arrayContaining(["argo", "cd"]),
     );
-    expect(hit!.match.map((p) => p.text).join("")).toContain("watches the deploy branch");
-    expect(out.page).toEqual({ limit: 20, offset: 0, total: 1 });
+    // The transcript never says "sync", so the passage is the summary, which has every word.
+    expect(hit!.match.map((p) => p.text).join("")).toContain("watching it sync");
+    expect(out.page).toEqual({ limit: 20, offset: 0, hasMore: false });
   });
 
   it("matches the transcript, stemmed", async () => {
     expect(titles(await ok<SearchOutput>("search", { query: "clients" }))).toEqual([
       '"Too many clients" under a load test',
     ]);
+  });
+
+  it("takes the passage from a field that matched", async () => {
+    // Only the title says "arm64"; the section's transcript does not.
+    const [hit] = (await ok<SearchOutput>("search", { query: "arm64" })).results;
+    expect(hit!.section.title).toBe("Installing k3s on an arm64 server");
+    expect(hit!.match.map((p) => p.text).join("")).toBe("Installing k3s on an arm64 server");
+    expect(hit!.match.filter((p) => p.matched).map((p) => p.text)).toEqual(["arm64"]);
   });
 
   it("shows only approved sections", async () => {
@@ -103,20 +116,21 @@ describe("catalog/search", () => {
 
   it("filters by level and pages", async () => {
     const all = await ok<SearchOutput>("search", { query: "postgres or k3s or argo" });
-    expect(all.page.total).toBe(3);
+    expect(all.results).toHaveLength(3);
+    expect(all.page.hasMore).toBe(false);
     expect(titles(await ok<SearchOutput>("search", { query: "postgres or k3s or argo", level: "beginner" }))).toEqual([
       "Installing k3s on an arm64 server",
     ]);
+    const first = await ok<SearchOutput>("search", { query: "postgres or k3s or argo", limit: 2 });
+    expect(first.page).toEqual({ limit: 2, offset: 0, hasMore: true });
     const second = await ok<SearchOutput>("search", { query: "postgres or k3s or argo", limit: 2, offset: 2 });
     expect(second.results).toHaveLength(1);
-    expect(second.page).toEqual({ limit: 2, offset: 2, total: 3 });
-    expect([...titles(await ok<SearchOutput>("search", { query: "postgres or k3s or argo", limit: 2 })), ...titles(second)].sort()).toEqual(
-      titles(all).sort(),
-    );
+    expect(second.page).toEqual({ limit: 2, offset: 2, hasMore: false });
+    expect([...titles(first), ...titles(second)]).toEqual(titles(all));
   });
 
   it("answers nothing for words that carry no meaning, and refuses an empty query", async () => {
-    expect(await ok<SearchOutput>("search", { query: "the and of" })).toMatchObject({ results: [], page: { total: 0 } });
+    expect(await ok<SearchOutput>("search", { query: "the and of" })).toMatchObject({ results: [], page: { hasMore: false } });
     expect(await call("search", { query: "  " })).toMatchObject({ status: "error", errorCode: "INVALID_INPUT" });
     expect(await call("search", { query: "k3s", limit: 500 })).toMatchObject({ status: "error", errorCode: "INVALID_INPUT" });
   });
@@ -148,7 +162,7 @@ describe("catalog/topics and catalog/topic", () => {
     expect(out.prerequisites).toEqual([{ slug: "k3s", name: "k3s" }]);
     expect(out.ladder.map((s) => s.title)).toEqual(["Argo CD sync: pulling the deploy branch"]);
     expect(out.sections.map((s) => s.title)).toEqual(["Argo CD sync: pulling the deploy branch"]);
-    expect(out.sectionsPage).toEqual({ limit: 20, offset: 0, total: 1 });
+    expect(out.sectionsPage).toEqual({ limit: 20, offset: 0, hasMore: false });
     expect(out.stats).toEqual({
       sections: 1,
       videos: 1,
@@ -200,7 +214,7 @@ describe("catalog/courses and catalog/course", () => {
     expect(lessons.map((l) => [l.kind, l.title, l.available, l.unavailableReason])).toEqual([
       ["section", '"Too many clients" under a load test', true, null],
       ["video", "Serverless runs Postgres out of connections. The fix", true, null],
-      ["video", "Postgres connection limits, explained", false, "removed"],
+      ["video", null, false, "removed"],
     ]);
     expect(lessons[0]).toMatchObject({ startSeconds: 2 * 3600 + 14 * 60 + 30, endSeconds: 2 * 3600 + 23 * 60 + 10 });
     expect(lessons[1]).toMatchObject({ startSeconds: null, endSeconds: null, sectionId: null, video: { externalId: "sample00003" } });
@@ -211,6 +225,34 @@ describe("catalog/courses and catalog/course", () => {
     const out = await ok<CourseOutput>("course", { slug: "ship-to-k3s" });
     expect(out.modules[0]!.lessons[0]).toMatchObject({ available: false, unavailableReason: "hidden" });
     await db().update(sections).set({ status: "approved" }).where(eq(sections.title, "Installing k3s on an arm64 server"));
+  });
+
+  it("gives away nothing of an unavailable lesson's source, such as an unlisted video's id", async () => {
+    await db()
+      .update(videos)
+      .set({ privacyStatus: "unlisted", unavailableReason: "unlisted" })
+      .where(eq(videos.externalId, "sample00004"));
+    const response = await fetch(`${base}/catalog/course`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "ship-to-k3s" }),
+    });
+    const text = await response.text();
+    expect(text).not.toContain("sample00004");
+    expect(text).not.toContain("Postgres connection limits, explained");
+    const lesson = (JSON.parse(text) as Envelope<CourseOutput> & { status: "ok" }).output.modules[1]!.lessons[2];
+    expect(lesson).toEqual({
+      id: lesson!.id,
+      position: 3,
+      kind: "video",
+      title: null,
+      available: false,
+      unavailableReason: "unlisted",
+      startSeconds: null,
+      endSeconds: null,
+      sectionId: null,
+      video: null,
+    });
   });
 
   it("does not show a draft course", async () => {

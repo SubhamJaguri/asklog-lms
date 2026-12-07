@@ -19,7 +19,7 @@ tests {
     expect(res.body.status).to.equal("ok");
     const out = res.body.output;
     expect(out.topic.slug).to.equal(bru.getVar("topicSlug"));
-    expect(out.stats.sections).to.equal(out.sectionsPage.total);
+    expect(out.sectionsPage.hasMore).to.equal(out.sections.length < out.stats.sections);
     for (const key of ["prerequisites", "ladder", "sections", "related", "courses"]) expect(out[key]).to.be.an("array");
   });
 }

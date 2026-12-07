@@ -16,7 +16,6 @@ import type {
   Lesson,
   LessonUnavailableReason,
   MatchPart,
-  SearchInput,
   SearchOutput,
   SectionSummary,
   TopicOutput,
@@ -24,8 +23,11 @@ import type {
   TopicsOutput,
   VideoOutput,
   VideoSummary,
+  searchInputSchema,
+  topicInputSchema,
 } from "@asklog-lms/contracts";
 import { and, asc, count, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import type { z } from "zod";
 import { ApiError } from "../core/errors.js";
 import { db } from "../db/client.js";
 import {
@@ -126,7 +128,12 @@ const MATCH_START = "\u0001";
 const MATCH_STOP = "\u0002";
 const HEADLINE_OPTIONS = `StartSel=${MATCH_START}, StopSel=${MATCH_STOP}, MaxWords=30, MinWords=12, MaxFragments=1`;
 
-export async function search(input: Required<Omit<SearchInput, "level">> & Pick<SearchInput, "level">): Promise<SearchOutput> {
+/** Whether `column`'s own words match the query: picks the field a passage comes from. */
+function fieldMatches(column: SQL | typeof sections.title, query: SQL): SQL {
+  return sql`to_tsvector('english'::regconfig, coalesce(${column}, '')) @@ ${query}`;
+}
+
+export async function search(input: z.output<typeof searchInputSchema>): Promise<SearchOutput> {
   const query = sql`websearch_to_tsquery('english', ${input.query})`;
   const where = and(
     sectionVisible,
@@ -135,24 +142,28 @@ export async function search(input: Required<Omit<SearchInput, "level">> & Pick<
   );
   // The streamer's pick ranks as if it matched half again as well (vision.md, ranking signals).
   const rank = sql<number>`ts_rank_cd(${sections.searchVector}, ${query}) * (case when ${sections.isPick} then 1.5 else 1 end)`;
-  const passage = sql<string>`ts_headline('english', coalesce(${sections.transcriptText}, ${sections.summary}, ${sections.title}), ${query}, ${HEADLINE_OPTIONS})`;
+  // The passage comes from the first field whose own words match: the transcript, the summary, then the title.
+  const source = sql`case
+    when ${fieldMatches(sql`${sections.transcriptText}`, query)} then ${sections.transcriptText}
+    when ${fieldMatches(sql`${sections.summary}`, query)} then ${sections.summary}
+    else ${sections.title} end`;
+  const passage = sql<string>`ts_headline('english', ${source}, ${query}, ${HEADLINE_OPTIONS})`;
 
-  const [rows, [totals]] = await Promise.all([
-    db()
-      .select({ section: sectionColumns, video: videoColumns, passage })
-      .from(sections)
-      .innerJoin(videos, eq(videos.id, sections.videoId))
-      .where(where)
-      // Ties go to the newer video: tools change (vision.md, freshness).
-      .orderBy(desc(rank), sql`${videos.publishedAt} desc nulls last`, asc(sections.startSeconds), asc(sections.id))
-      .limit(input.limit)
-      .offset(input.offset),
-    db().select({ total: count() }).from(sections).innerJoin(videos, eq(videos.id, sections.videoId)).where(where),
-  ]);
-  const summaries = await withTopics(rows);
+  // One row past the page says whether more follow, without counting every match.
+  const rows = await db()
+    .select({ section: sectionColumns, video: videoColumns, passage })
+    .from(sections)
+    .innerJoin(videos, eq(videos.id, sections.videoId))
+    .where(where)
+    // Ties go to the newer video: tools change (vision.md, freshness).
+    .orderBy(desc(rank), sql`${videos.publishedAt} desc nulls last`, asc(sections.startSeconds), asc(sections.id))
+    .limit(input.limit + 1)
+    .offset(input.offset);
+  const pageRows = rows.slice(0, input.limit);
+  const summaries = await withTopics(pageRows);
   return {
-    results: summaries.map((section, i) => ({ section, match: matchParts(rows[i]!.passage) })),
-    page: { limit: input.limit, offset: input.offset, total: totals?.total ?? 0 },
+    results: summaries.map((section, i) => ({ section, match: matchParts(pageRows[i]!.passage) })),
+    page: { limit: input.limit, offset: input.offset, hasMore: rows.length > input.limit },
   };
 }
 
@@ -216,7 +227,7 @@ export async function listTopics(): Promise<TopicsOutput> {
 
 const RELATED_TOPICS = 6;
 
-export async function getTopic(input: { slug: string; limit: number; offset: number }): Promise<TopicOutput> {
+export async function getTopic(input: z.output<typeof topicInputSchema>): Promise<TopicOutput> {
   const [topic] = await db()
     .select({
       id: topics.id,
@@ -304,7 +315,11 @@ export async function getTopic(input: { slug: string; limit: number; offset: num
     prerequisites,
     ladder,
     sections: sectionList,
-    sectionsPage: { limit: input.limit, offset: input.offset, total: stats?.sections ?? 0 },
+    sectionsPage: {
+      limit: input.limit,
+      offset: input.offset,
+      hasMore: input.offset + sectionRows.length < (stats?.sections ?? 0),
+    },
     related,
     courses: courseList,
   };
@@ -371,16 +386,32 @@ function lessonUnavailable(row: LessonRow): LessonUnavailableReason | null {
   return null;
 }
 
+/**
+ * A lesson as anyone may see it. An unavailable one is a placeholder: its
+ * reason and the streamer's own title for it, and nothing from its source
+ * (an unlisted video's id is enough to open it).
+ */
 function toLesson(row: LessonRow): Lesson {
   const reason = lessonUnavailable(row);
+  const base = { id: row.id, position: row.position, kind: row.kind };
+  if (reason !== null) {
+    return {
+      ...base,
+      title: row.title,
+      available: false,
+      unavailableReason: reason,
+      startSeconds: null,
+      endSeconds: null,
+      sectionId: null,
+      video: null,
+    };
+  }
   const isSection = row.kind === "section";
   return {
-    id: row.id,
-    position: row.position,
-    kind: row.kind,
+    ...base,
     title: row.title ?? (isSection ? row.sectionTitle : null) ?? row.video.title,
-    available: reason === null,
-    unavailableReason: reason,
+    available: true,
+    unavailableReason: null,
     startSeconds: isSection ? row.startSeconds : null,
     endSeconds: isSection ? row.endSeconds : null,
     sectionId: isSection ? row.sectionId : null,

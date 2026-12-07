@@ -27,6 +27,8 @@ tests {
     expect(lessons.length).to.equal(res.body.output.course.lessonCount);
     for (const lesson of lessons) {
       expect(lesson.available).to.equal(lesson.unavailableReason === null);
+      // An unavailable lesson is a placeholder: nothing that would let it play.
+      if (!lesson.available) expect(lesson.video).to.equal(null);
     }
   });
 }

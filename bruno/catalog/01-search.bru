@@ -21,6 +21,7 @@ tests {
     const { results, page } = res.body.output;
     expect(results.length).to.be.greaterThan(0);
     expect(page.offset).to.equal(0);
+    expect(page.hasMore).to.be.a("boolean");
     const [hit] = results;
     expect(hit.section.startSeconds).to.be.a("number");
     expect(hit.section.video.externalId).to.be.a("string");
