@@ -1,0 +1,22 @@
+meta {
+  name: health
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/system/health
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("answers ok in the envelope", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body).to.eql({ status: "ok", output: { status: "ok" } });
+  });
+}

@@ -1,0 +1,26 @@
+meta {
+  name: not json
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/system/health
+  body: text
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:text {
+  {not json
+}
+
+tests {
+  test("answers 400 with an envelope", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.errorCode).to.equal("INVALID_INPUT");
+  });
+}

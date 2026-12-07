@@ -45,6 +45,18 @@ pnpm --filter @asklog-lms/api db:stop
 
 The schema is `apps/api/src/db/schema.ts` (Drizzle). After changing it, `pnpm --filter @asklog-lms/api db:generate` writes the migration into `apps/api/drizzle/`; commit both.
 
+## The api's functions
+
+The api is a set of functions, called as `POST /<group>/<name>` with the input as a JSON body (or several at once as `POST /api` with `[{ "function": "<group>/<name>", "data": {...} }]`). Every answer is HTTP 200 with an envelope from `@asklog-lms/contracts`: `{ "status": "ok", "output": ... }`, or `{ "status": "error", "errorMessage": "...", "errorCode": "..." }` with a code a client can branch on (`UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID_INPUT`, `UNKNOWN_FUNCTION`).
+
+A function lives in `apps/api/src/functions/<group>/` with zod schemas for its input and output and who may call it (`auth: "none"`, a signed-in account by default, or `"admin"`), and is listed in `apps/api/src/functions/index.ts`. Clients call it through `createApiClient` from `@asklog-lms/contracts`.
+
+The `bruno/` collection holds requests for each function. With the api running (`pnpm dev:api`):
+
+```sh
+cd bruno && pnpm dlx @usebruno/cli run --env local
+```
+
 ## Commit convention
 
 Every commit and every pull request title follows [Conventional Commits](https://www.conventionalcommits.org/). Pull requests are squash merged, so the title becomes the commit on `main`.
