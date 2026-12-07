@@ -69,22 +69,28 @@ in the `production` environment, then delete the old deploy key.
 
 ### Rolling back a bad release
 
-1. **Stop it from spreading.** In Actions, cancel every queued or running
-   Deploy run that would promote the bad revision; one waiting for approval
-   is rejected instead (Review deployments -> Reject). Then pause promotion:
-   Actions -> Deploy -> Disable workflow (`gh workflow disable deploy.yml`),
-   so no other merge promotes while you fix it.
+1. **Stop it from spreading.** Pause promotion first, so no new run can
+   start: Actions -> Deploy -> Disable workflow (`gh workflow disable
+   deploy.yml`). Disabling does not stop runs that already exist, so then
+   drain them: cancel every queued or running Deploy run (`gh run cancel
+   <id>`); a run waiting for approval is rejected instead (Review
+   deployments -> Reject). Check the queue is empty before going on:
+
+   ```sh
+   gh run list -w deploy.yml --json databaseId,status \
+     -q '.[] | select(.status != "completed")'      # prints nothing
+   ```
 2. **Revert on `main`.** Open and merge a pull request that reverts the bad
    change.
 3. **Deploy the fix.** Enable the workflow again (`gh workflow enable
    deploy.yml`), start it by hand (`gh workflow run deploy.yml`) and approve
    it. It promotes `main`'s tip, now without the bad change.
 
-**Emergency, when the cluster cannot wait for step 2:** after step 1, the
-repository owner adds themselves to the bypass list of `deploy branch
-writes`, pushes a commit to `deploy` that reverts its newest one (a normal,
-fast-forward push: `deploy branch history` still forbids force-pushes, also
-for them), and removes the bypass again. Argo CD rolls back within minutes.
+**Emergency, when the cluster cannot wait for step 2:** once step 1 shows an
+empty queue, the repository owner adds themselves to the bypass list of
+`deploy branch writes`, pushes a commit to `deploy` that reverts its newest
+one (a normal, fast-forward push: `deploy branch history` still forbids
+force-pushes, also for them), and removes the bypass again. Argo CD rolls back within minutes.
 Keep promotion paused until step 2 has landed, or the next deploy would
 promote the bad revision again; then do step 3.
 
