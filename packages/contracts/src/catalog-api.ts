@@ -236,3 +236,33 @@ export const videoOutputSchema = z.object({
   sections: z.array(sectionSummarySchema),
 });
 export type VideoOutput = z.infer<typeof videoOutputSchema>;
+
+// catalog/stats ---------------------------------------------------------------
+
+export const statsInputSchema = z.object({});
+
+/** The home page's headline numbers ("412 hours of live coding, cut into 3,180 searchable sections"). */
+export const statsOutputSchema = z.object({
+  /** Visible live streams. */
+  streams: z.number(),
+  /** Their total length, of those whose length is known. */
+  totalSeconds: z.number(),
+  /** Visible sections, from any visible video. */
+  sections: z.number(),
+});
+export type StatsOutput = z.infer<typeof statsOutputSchema>;
+
+// catalog/videos --------------------------------------------------------------
+
+export const videosInputSchema = z.object({
+  kind: z.enum(VIDEO_KINDS).optional(),
+  ...pageInput,
+});
+export type VideosInput = z.input<typeof videosInputSchema>;
+
+export const videosOutputSchema = z.object({
+  /** Visible videos, newest first, each with how many visible sections it has. */
+  videos: z.array(videoSummarySchema.extend({ sectionCount: z.number() })),
+  page: pageSchema,
+});
+export type VideosOutput = z.infer<typeof videosOutputSchema>;

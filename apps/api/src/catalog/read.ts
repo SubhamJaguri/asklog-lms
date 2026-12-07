@@ -23,8 +23,11 @@ import type {
   TopicsOutput,
   VideoOutput,
   VideoSummary,
+  StatsOutput,
+  VideosOutput,
   searchInputSchema,
   topicInputSchema,
+  videosInputSchema,
 } from "@asklog-lms/contracts";
 import { PAGE_OFFSET_MAX } from "@asklog-lms/contracts";
 import { and, asc, count, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
@@ -213,7 +216,8 @@ export async function listTopics(): Promise<TopicsOutput> {
         description: topics.description,
         categorySlug: categories.slug,
         categoryName: categories.name,
-        sectionCount: visibleSectionCount(sql`${topics.id}`),
+        // Qualified by hand: inside the subquery, a bare "id" would be the section's.
+        sectionCount: visibleSectionCount(sql`"topics"."id"`),
       })
       .from(topics)
       .leftJoin(categories, eq(categories.id, topics.categoryId))
@@ -503,5 +507,68 @@ export async function getVideo(input: { id: string }): Promise<VideoOutput> {
   return {
     video: { ...toVideo(summary), description, chapters },
     sections: await withTopics(rows),
+  };
+}
+
+// catalog/stats and catalog/videos -------------------------------------------
+
+/** How long the home page's numbers are reused: they change only when the catalog does. */
+const STATS_TTL_MS = 60_000;
+let stats: { at: number; value: Promise<StatsOutput> } | undefined;
+
+export function getStats(now = Date.now()): Promise<StatsOutput> {
+  if (!stats || now - stats.at >= STATS_TTL_MS) {
+    const value = readStats();
+    // A failed read is not kept: the next call tries again.
+    value.catch(() => {
+      if (stats?.value === value) stats = undefined;
+    });
+    stats = { at: now, value };
+  }
+  return stats.value;
+}
+
+/** Forgets the reused numbers. For tests. */
+export function resetStats(): void {
+  stats = undefined;
+}
+
+async function readStats(): Promise<StatsOutput> {
+  const [[streams], [sectionTotals]] = await Promise.all([
+    db()
+      .select({
+        streams: count(),
+        totalSeconds: sql<number>`coalesce(sum(${videos.durationSeconds}), 0)::int`,
+      })
+      .from(videos)
+      .where(and(videoVisible, eq(videos.kind, "live"))),
+    db().select({ sections: count() }).from(sections).innerJoin(videos, eq(videos.id, sections.videoId)).where(sectionVisible),
+  ]);
+  return {
+    streams: streams?.streams ?? 0,
+    totalSeconds: streams?.totalSeconds ?? 0,
+    sections: sectionTotals?.sections ?? 0,
+  };
+}
+
+/** The outer query's video id, qualified by hand: drizzle leaves a single table's columns bare. */
+const OUTER_VIDEO_ID = sql`"videos"."id"`;
+
+export async function listVideos(input: z.output<typeof videosInputSchema>): Promise<VideosOutput> {
+  const sectionCount = sql<number>`(
+    select count(*)::int from ${sections}
+    where ${sections.videoId} = ${OUTER_VIDEO_ID} and ${sections.status} = 'approved'
+  )`;
+  // One row past the page says whether more follow, without counting them.
+  const rows = await db()
+    .select({ ...videoColumns, sectionCount })
+    .from(videos)
+    .where(and(videoVisible, input.kind ? eq(videos.kind, input.kind) : undefined))
+    .orderBy(sql`${videos.publishedAt} desc nulls last`, asc(videos.id))
+    .limit(input.limit + 1)
+    .offset(input.offset);
+  return {
+    videos: rows.slice(0, input.limit).map(({ sectionCount: n, ...video }) => ({ ...toVideo(video), sectionCount: n })),
+    page: { limit: input.limit, offset: input.offset, hasMore: rows.length > input.limit && nextPageReachable(input) },
   };
 }

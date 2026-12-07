@@ -9,14 +9,17 @@ import type {
   CoursesOutput,
   Envelope,
   SearchOutput,
+  StatsOutput,
   TopicOutput,
   TopicsOutput,
   VideoOutput,
+  VideosOutput,
 } from "@asklog-lms/contracts";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
+import { resetStats } from "../src/catalog/read.js";
 import { resetBudgets } from "../src/core/budget.js";
 import { db } from "../src/db/client.js";
 import { sections, videos } from "../src/db/schema.js";
@@ -36,7 +39,10 @@ beforeAll(async () => {
 });
 
 // Every test starts with the request budgets unspent (they are tested in catalog-budget.test.ts).
-beforeEach(() => resetBudgets());
+beforeEach(() => {
+  resetBudgets();
+  resetStats();
+});
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
@@ -319,6 +325,8 @@ describe("a video viewers may not see", () => {
         courses: await raw("courses", {}),
         course: await raw("course", { slug: "ship-to-k3s" }),
         video: await raw("video", { id: video!.id }),
+        videos: await raw("videos", {}),
+        "videos live": await raw("videos", { kind: "live" }),
       };
       for (const [path, text] of Object.entries(answers)) {
         expect(text, path).not.toContain(hidden);
@@ -351,5 +359,69 @@ describe("paging stops at the deepest page a caller may ask for", () => {
     } finally {
       await db().delete(sections).where(sql`${sections.title} like 'Zyzzyva %'`);
     }
+  });
+
+  it("does the same for the video list", async () => {
+    const [channel] = await db().select({ channelId: videos.channelId }).from(videos).limit(1);
+    const many = Array.from({ length: 1002 }, (_, i) => ({
+      channelId: channel!.channelId,
+      externalId: `paging-${i}`,
+      kind: "upload" as const,
+      title: `Paging ${i}`,
+      publishedAt: new Date(Date.UTC(2020, 0, 1) + i * 60_000),
+      durationSeconds: 60,
+      privacyStatus: "public" as const,
+      embeddable: true,
+      availability: "available" as const,
+      playbackConfirmedAt: new Date(),
+      playbackConfirmedBy: "streamer",
+    }));
+    await db().insert(videos).values(many);
+    try {
+      expect((await ok<VideosOutput>("videos", { kind: "upload", limit: 1, offset: 999 })).page.hasMore).toBe(true);
+      expect((await ok<VideosOutput>("videos", { kind: "upload", limit: 1, offset: 1000 })).page.hasMore).toBe(false);
+      expect(await call("videos", { kind: "upload", limit: 1, offset: 1001 })).toMatchObject({ errorCode: "INVALID_INPUT" });
+    } finally {
+      await db().delete(videos).where(sql`${videos.externalId} like 'paging-%'`);
+    }
+  });
+});
+
+describe("catalog/stats and catalog/videos", () => {
+  it("counts visible live streams, their length and visible sections", async () => {
+    expect(await ok<StatsOutput>("stats")).toEqual({
+      streams: 2,
+      totalSeconds: 4 * 3600 + 12 * 60 + 5 + (8 * 3600 + 21 * 60 + 23),
+      sections: 3,
+    });
+  });
+
+  it("leaves out a stream until its playback is confirmed", async () => {
+    await db().update(videos).set({ playbackConfirmedAt: null, playbackConfirmedBy: null }).where(eq(videos.externalId, "sample00002"));
+    expect(await ok<StatsOutput>("stats")).toEqual({ streams: 1, totalSeconds: 4 * 3600 + 12 * 60 + 5, sections: 2 });
+    await db()
+      .update(videos)
+      .set({ playbackConfirmedAt: new Date(), playbackConfirmedBy: "streamer" })
+      .where(eq(videos.externalId, "sample00002"));
+  });
+
+  it("lists visible videos newest first, with their visible section counts", async () => {
+    const out = await ok<VideosOutput>("videos");
+    expect(out.videos.map((v) => [v.externalId, v.kind, v.sectionCount])).toEqual([
+      ["sample00003", "upload", 0],
+      ["sample00002", "live", 1],
+      ["sample00001", "live", 2],
+    ]);
+    expect(out.page).toEqual({ limit: 20, offset: 0, hasMore: false });
+  });
+
+  it("filters by kind and pages", async () => {
+    const live = await ok<VideosOutput>("videos", { kind: "live", limit: 1 });
+    expect(live.videos.map((v) => v.externalId)).toEqual(["sample00002"]);
+    expect(live.page).toEqual({ limit: 1, offset: 0, hasMore: true });
+    const next = await ok<VideosOutput>("videos", { kind: "live", limit: 1, offset: 1 });
+    expect(next.videos.map((v) => v.externalId)).toEqual(["sample00001"]);
+    expect(next.page.hasMore).toBe(false);
+    expect(await call("videos", { limit: 51 })).toMatchObject({ status: "error", errorCode: "INVALID_INPUT" });
   });
 });
