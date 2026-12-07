@@ -2,6 +2,10 @@
  * The signed-in learner's progress: which lessons are done and where to pick
  * up again. Progress is kept per section or whole video, so a section done in
  * one course counts as done in every course and stream that shows it.
+ *
+ * Every position is in seconds from the start of the lesson's video, never
+ * from the start of the lesson: a section from 1:12:40 saved one minute in is
+ * 4420, not 60. Clients convert at their edges, if at all.
  */
 import { z } from "zod";
 
@@ -14,7 +18,10 @@ export type ProgressCourseInput = z.infer<typeof progressCourseInput>;
 export const courseProgressOutput = z.object({
   /** Ids of the course's lessons that are done. */
   done: z.array(id),
-  /** The lesson the learner was last in, and where in its video, in seconds from the video's start. */
+  /**
+   * The lesson the learner was last in, and where in its video (seconds from
+   * the video's start). Null when there is none, or it can no longer be played.
+   */
   resume: z.object({ lessonId: id, positionSeconds: z.number().int().nonnegative() }).nullable(),
 });
 export type CourseProgressOutput = z.infer<typeof courseProgressOutput>;
@@ -26,7 +33,7 @@ export type ProgressMarkInput = z.infer<typeof progressMarkInput>;
 export const progressMarkOutput = z.object({ done: z.boolean() });
 export type ProgressMarkOutput = z.infer<typeof progressMarkOutput>;
 
-/** `progress/position`: where the learner is in a lesson, in seconds from its video's start. */
+/** `progress/position`: where the learner is in a lesson, in seconds from its video's start (not the lesson's). */
 export const progressPositionInput = z.object({
   lessonId: id,
   positionSeconds: z.number().int().nonnegative().max(24 * 3600),

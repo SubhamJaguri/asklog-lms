@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
 import { db } from "../src/db/client.js";
-import { courseEnrollments, courseModules, courses, lessons, progress, users } from "../src/db/schema.js";
+import { courseEnrollments, courseModules, courses, lessons, progress, sections, users, videos } from "../src/db/schema.js";
 import { functions } from "../src/functions/index.js";
 import { useTestDatabase } from "./helpers/database.js";
 
@@ -117,6 +117,49 @@ describe("progress/mark", () => {
       errorCode: "NOT_FOUND",
     });
     expect(await call("progress/mark", { lessonId: "lesson-1", done: true })).toMatchObject({ errorCode: "INVALID_INPUT" });
+  });
+});
+
+describe("lessons that cannot be played", () => {
+  /** Runs `work` with the given lesson's section set to `status`, then approves it again. */
+  async function withSectionStatus(index: number, status: "proposed" | "rejected", work: () => Promise<void>) {
+    const [row] = await db().select({ sectionId: lessons.sectionId }).from(lessons).where(eq(lessons.id, lesson[index]!));
+    await db().update(sections).set({ status }).where(eq(sections.id, row!.sectionId!));
+    try {
+      await work();
+    } finally {
+      await db().update(sections).set({ status: "approved" }).where(eq(sections.id, row!.sectionId!));
+    }
+  }
+
+  it("refuse writes when the section is not approved", async () => {
+    for (const status of ["proposed", "rejected"] as const) {
+      await withSectionStatus(0, status, async () => {
+        expect(await call("progress/mark", { lessonId: lesson[0], done: true })).toMatchObject({ errorCode: "NOT_FOUND" });
+        expect(await call("progress/position", { lessonId: lesson[0], positionSeconds: 1000 })).toMatchObject({
+          errorCode: "NOT_FOUND",
+        });
+      });
+    }
+    expect((await call("progress/course", { slug: "ship-to-k3s" })).output).toEqual({ done: [], resume: null });
+  });
+
+  it("are not offered as the place to resume, and keep their saved progress", async () => {
+    await call("progress/mark", { lessonId: lesson[0], done: true });
+    await withSectionStatus(0, "proposed", async () => {
+      expect((await call("progress/course", { slug: "ship-to-k3s" })).output).toEqual({ done: [lesson[0]], resume: null });
+    });
+    // Approved again, it is back as the place to resume.
+    expect((await call("progress/course", { slug: "ship-to-k3s" })).output.resume).toMatchObject({ lessonId: lesson[0] });
+
+    await call("progress/position", { lessonId: lesson[3], positionSeconds: 300 });
+    const [row] = await db().select({ videoId: lessons.videoId }).from(lessons).where(eq(lessons.id, lesson[3]!));
+    await db().update(videos).set({ excluded: true }).where(eq(videos.id, row!.videoId!));
+    try {
+      expect((await call("progress/course", { slug: "ship-to-k3s" })).output.resume).toBeNull();
+    } finally {
+      await db().update(videos).set({ excluded: false }).where(eq(videos.id, row!.videoId!));
+    }
   });
 });
 

@@ -1,9 +1,10 @@
 /**
  * Progress in the database. A lesson's progress is its target's: the section
  * it plays, or the whole video. Only lessons a learner can play are written:
- * in a published course, on a video viewers can see.
+ * in a published course, on a video viewers can see, and for a section lesson
+ * an approved section. Positions are seconds from the start of the video.
  */
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import { courseEnrollments, courseModules, courses, lessons, progress, sections, videos } from "../../db/schema.js";
 
@@ -13,6 +14,9 @@ const visible = and(
   isNotNull(videos.playbackConfirmedAt),
   eq(videos.excluded, false),
 );
+
+/** A lesson can be played: its video is visible and, for a section lesson, its section is approved. */
+const playable = and(visible, or(isNull(lessons.sectionId), eq(sections.status, "approved")));
 
 export interface PlayableLesson {
   id: string;
@@ -39,8 +43,8 @@ export async function findPlayableLesson(db: Db, lessonId: string): Promise<Play
     .innerJoin(courseModules, eq(courseModules.id, lessons.moduleId))
     .innerJoin(courses, and(eq(courses.id, courseModules.courseId), eq(courses.status, "published")))
     .leftJoin(sections, eq(sections.id, lessons.sectionId))
-    .innerJoin(videos, and(eq(videos.id, sql`coalesce(${lessons.videoId}, ${sections.videoId})`), visible))
-    .where(eq(lessons.id, lessonId));
+    .innerJoin(videos, eq(videos.id, sql`coalesce(${lessons.videoId}, ${sections.videoId})`))
+    .where(and(eq(lessons.id, lessonId), playable));
   return row;
 }
 
@@ -100,10 +104,12 @@ export async function courseProgress(db: Db, userId: string, slug: string): Prom
       startSeconds: sql<number>`coalesce(${sections.startSeconds}, 0)`,
       completedAt: progress.completedAt,
       positionSeconds: progress.positionSeconds,
+      playable: sql<boolean>`coalesce(${playable}, false)`,
     })
     .from(lessons)
     .innerJoin(courseModules, eq(courseModules.id, lessons.moduleId))
     .leftJoin(sections, eq(sections.id, lessons.sectionId))
+    .innerJoin(videos, eq(videos.id, sql`coalesce(${lessons.videoId}, ${sections.videoId})`))
     .leftJoin(
       progress,
       and(
@@ -118,7 +124,8 @@ export async function courseProgress(db: Db, userId: string, slug: string): Prom
     .select({ lastLessonId: courseEnrollments.lastLessonId })
     .from(courseEnrollments)
     .where(and(eq(courseEnrollments.userId, userId), eq(courseEnrollments.courseId, course.id)));
-  const last = rows.find((row) => row.id === enrollment?.lastLessonId);
+  // A lesson that can no longer be played is not offered as the place to resume; its saved progress stays.
+  const last = rows.find((row) => row.id === enrollment?.lastLessonId && row.playable);
 
   return {
     done: rows.filter((row) => row.completedAt).map((row) => row.id),
