@@ -460,6 +460,109 @@ and Argo CD rolls the pods. Docs-only merges do not start a deploy.
 
 ---
 
+## Sign-in
+
+Learners sign in with GitHub, Google or a link sent by email. The api needs
+one Secret, `asklog-lms-auth`, with up to seven keys. Every key is optional:
+without `auth-secret` sign-in is off (the api answers 503 under `/auth/`),
+and without a provider's keys only that way of signing in is off. The api
+logs which ones are off when it starts.
+
+### GitHub OAuth app (off screen)
+
+github.com -> the `asklog` organization -> Settings -> Developer settings ->
+OAuth Apps -> New OAuth App:
+
+| Field | Value |
+|---|---|
+| Application name | asklog learn |
+| Homepage URL | `https://learn.asklog.ai` |
+| Authorization callback URL | `https://learn-api.asklog.ai/auth/callback/github` |
+
+Generate a client secret and keep the client ID and secret in 1Password.
+
+### Google OAuth client (off screen)
+
+Google Cloud console -> a project for asklog learn -> Google Auth Platform:
+
+1. **Branding:** app name "asklog learn", support email, home page
+   `https://learn.asklog.ai`, authorized domain `asklog.ai`.
+2. **Audience:** External, then **Publish app** (in "Testing" only listed
+   test users can sign in). The default scopes (`openid`, `email`,
+   `profile`) need no Google review.
+3. **Clients -> Create client:** Web application, authorized redirect URI
+   `https://learn-api.asklog.ai/auth/callback/google`. No JavaScript origins
+   are needed: the browser never talks to Google directly.
+
+Keep the client ID and secret in 1Password.
+
+### Email (off screen)
+
+Sign-in emails go through [Resend](https://resend.com) (free tier: 3,000
+emails a month, 100 a day). Add the domain `learn.asklog.ai`, put the DNS
+records it shows (DKIM `TXT`, the `send` subdomain's `MX` and SPF `TXT`) in
+the DNS provider as **DNS only**, and wait until Resend shows it Verified.
+Then create an API key with **Sending access** for that domain only. Mail is
+sent from `asklog learn <sign-in@learn.asklog.ai>`.
+
+### The Secret
+
+On the server. `auth-secret` is generated there; the others are pasted at a
+prompt that does not echo, so they never reach the shell history:
+
+```sh
+for key in github-client-id github-client-secret google-client-id google-client-secret resend-api-key admin-emails; do
+  read -rs "?$key: " value; echo
+  args+=(--from-literal="$key=$value")
+done
+kubectl -n asklog-lms create secret generic asklog-lms-auth --save-config \
+  --from-literal=auth-secret="$(openssl rand -hex 32)" "${args[@]}"
+unset key value args
+kubectl -n asklog-lms rollout restart deploy/asklog-lms-api
+```
+
+`admin-emails` is a comma-separated list of the addresses whose accounts
+are admins (the streamer's); the api applies it at every start and when
+such an account is first created, and every other account is a learner.
+It lives in the Secret only to keep the address out of this public repo.
+
+(That is zsh; in bash use `read -rsp "$key: " value`.) To change one key
+later, `kubectl -n asklog-lms edit secret asklog-lms-auth` takes base64
+values; then restart the api as above. Changing `auth-secret` signs everyone
+out.
+
+### Client addresses
+
+Sign-in emails are rate limited per client address, which the api reads
+from `X-Real-Ip` as set by Traefik. k3s's default Traefik service uses
+`externalTrafficPolicy: Cluster`, which hides the client's address behind
+the node's, so every learner would share one limit. Keep the real address:
+
+```sh
+cat <<'YAML' | sudo tee /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local
+YAML
+```
+
+**Check:**
+
+```sh
+kubectl -n kube-system get svc traefik -o jsonpath='{.spec.externalTrafficPolicy}'; echo   # Local
+kubectl -n asklog-lms logs deploy/asklog-lms-api | grep -i "is off"                         # nothing
+curl -sS https://learn-api.asklog.ai/auth/get-session; echo                                # null
+```
+
+---
+
 ## Rotating a database password
 
 Postgres reads the Secrets only when it first creates its data, so a new
@@ -548,4 +651,6 @@ kubectl -n asklog-lms logs deploy/asklog-lms-api -c migrate
 | Pod rejected by Pod Security | a container runs as root | `kubectl -n asklog-lms get events` |
 | Certificate stuck `READY False` | DNS not pointing here yet, or port 80 closed | `kubectl -n asklog-lms describe challenge` |
 | Browser times out, `curl localhost` works | 80/443 closed in a firewall | step 3 |
+| `/auth/...` answers 503 | Secret `asklog-lms-auth` or its `auth-secret` key missing | "Sign-in" |
+| A sign-in button answers "not available" | that provider's keys missing from `asklog-lms-auth` | `kubectl -n asklog-lms logs deploy/asklog-lms-api` |
 | Pods cannot resolve DNS | `FORWARD` reject still in iptables | `sudo iptables -S FORWARD` |
