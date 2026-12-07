@@ -6,7 +6,7 @@ import type { CourseDetail } from "@/lib/types";
 
 const course = courseDetails[0]!;
 const progress = lessonProgress["postgres-in-production"]!;
-const viewer = { name: "Learner" };
+const viewer = { id: "u1", name: "Learner" };
 
 describe("CourseView", () => {
   it("asks a signed-out visitor to sign in, coming back to the course", () => {
@@ -14,6 +14,28 @@ describe("CourseView", () => {
     expect(screen.getByRole("link", { name: "Sign in to start" }).getAttribute("href")).toBe(
       "/sign-in?next=%2Fcourse%3Fslug%3Dpostgres-in-production&intent=start-course",
     );
+  });
+
+  it("asks a signed-out visitor to sign in from a lesson row too", () => {
+    render(<CourseView course={course} progress={{ done: [], resume: null }} viewer={null} />);
+    const first = screen.getByRole("link", { name: /Serverless runs Postgres out of connections/ });
+    expect(first.getAttribute("href")).toBe("/sign-in?next=%2Fcourse%3Fslug%3Dpostgres-in-production&intent=start-course");
+  });
+
+  it("keeps the outline and offers a retry when progress cannot be loaded", () => {
+    let retried = false;
+    render(
+      <CourseView
+        course={course}
+        progress={{ done: [], resume: null }}
+        viewer={null}
+        account={{ status: "error", retry: () => (retried = true) }}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: /Pooling/ })).toBeTruthy();
+    screen.getByRole("button", { name: "Try again" }).click();
+    expect(retried).toBe(true);
+    expect(screen.queryByRole("link", { name: "Sign in to start" })).toBeNull();
   });
 
   it("resumes the lesson at the saved place", () => {

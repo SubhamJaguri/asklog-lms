@@ -54,6 +54,8 @@ import type {
 } from "./types";
 
 export interface Viewer {
+  /** The account's id: data loaded for one account is never shown to another. */
+  id: string;
   name: string;
 }
 
@@ -174,7 +176,7 @@ const rpcApi: Api = {
   viewer: async () => {
     // The session lives with sign-in (/auth on the api), not the functions.
     const { data, error } = await authClient.getSession();
-    if (data) return { name: data.user.name || data.user.email };
+    if (data) return { id: data.user.id, name: data.user.name || data.user.email };
     // No session, or an expired one (401), is signed out; anything else is not known.
     if (!error || error.status === 401) return null;
     throw new ApiError("unreachable", "Could not check who is signed in.");

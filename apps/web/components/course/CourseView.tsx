@@ -27,13 +27,17 @@ import type { CourseDetail, LessonProgress, PlayableLesson } from "@/lib/types";
 import { SourceStreams } from "./SourceStreams";
 import styles from "./CourseView.module.css";
 
+/** Where the learner's own part of the page stands: who is signed in, and their progress. */
+export type AccountState = { status: "ready" } | { status: "loading" } | { status: "error"; retry: () => void };
+
 interface Props {
   course: CourseDetail;
   progress: LessonProgress;
   viewer: Viewer | null;
+  account?: AccountState;
 }
 
-export function CourseView({ course, progress, viewer }: Props) {
+export function CourseView({ course, progress, viewer, account = { status: "ready" } }: Props) {
   const lessons = lessonsOf(course);
   const next = upNext(course, progress);
   const stats = courseStats(course, progress);
@@ -52,11 +56,25 @@ export function CourseView({ course, progress, viewer }: Props) {
     return lessonPlayHref(course.slug, lesson.id, video.externalId, saved ?? lessonRange(lesson).start);
   };
 
+  // Signed out, starting the course (from the card or any lesson) asks to sign in first.
+  const startHref = signInHref(courseHref(course.slug), "start-course");
+
   const action =
     stats.available === 0 ? (
       <p className={styles.finished}>No lesson in this course can play right now.</p>
+    ) : account.status === "loading" ? (
+      <p className={styles.note} role="status">
+        Checking your progress…
+      </p>
+    ) : account.status === "error" ? (
+      <div className={styles.accountError}>
+        <p className={styles.note}>Your progress could not be loaded. The lessons below still play.</p>
+        <Button variant="outline" block onClick={account.retry}>
+          Try again
+        </Button>
+      </div>
     ) : !viewer ? (
-      <Button variant="ink" size="lg" block href={signInHref(courseHref(course.slug), "start-course")}>
+      <Button variant="ink" size="lg" block href={startHref}>
         Sign in to start
       </Button>
     ) : next && playable(next) ? (
@@ -158,7 +176,7 @@ export function CourseView({ course, progress, viewer }: Props) {
           )}
           <div className={styles.actionSlot}>{action}</div>
           {SAMPLE_DATA ? (
-            <p className={`${styles.note} ${styles.wideOnly}`}>Sample data: this progress belongs to a made-up learner.</p>
+            <p className={styles.note}>Sample data: this progress belongs to a made-up learner.</p>
           ) : (
             viewer && <p className={`${styles.note} ${styles.wideOnly}`}>Saved to your account, on every device.</p>
           )}
@@ -191,7 +209,7 @@ export function CourseView({ course, progress, viewer }: Props) {
                         <LessonRow
                           state={state}
                           title={lesson.title}
-                          href={playable(lesson) ? playHref(lesson) : undefined}
+                          href={!playable(lesson) ? undefined : viewer ? playHref(lesson) : startHref}
                           number={lessons.find((entry) => entry.lesson.id === lesson.id)?.number}
                           youtubeId={lessonVideo(lesson)?.externalId}
                           courseVideo={lesson.kind === "video"}

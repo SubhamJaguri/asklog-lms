@@ -146,7 +146,7 @@ describe("api client", () => {
     const user = { id: "u1", email: "learner@example.com", name: "", emailVerified: true, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" };
     const session = { id: "s1", userId: "u1", token: "t", expiresAt: "2027-01-01T00:00:00Z", createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" };
     const signedIn = await withApi((url) => (String(url).includes("/auth/get-session") ? { user, session } : null));
-    expect(await signedIn.api.viewer()).toEqual({ name: "learner@example.com" });
+    expect(await signedIn.api.viewer()).toEqual({ id: "u1", name: "learner@example.com" });
     expect(String(signedIn.fetch.mock.calls[0]![0])).toContain("https://learn-api.example/auth/get-session");
 
     vi.resetModules();

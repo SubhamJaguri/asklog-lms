@@ -2,32 +2,44 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
-import { CourseView } from "@/components/course/CourseView";
+import { CourseView, type AccountState } from "@/components/course/CourseView";
 import styles from "@/components/course/CourseView.module.css";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
-import { api, type Viewer } from "@/lib/api";
-import type { CourseDetail, LessonProgress } from "@/lib/types";
+import { api } from "@/lib/api";
+import type { LessonProgress } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
+import { useViewer } from "@/lib/viewer";
 
-interface CourseData {
-  course: CourseDetail | null;
-  progress: LessonProgress;
-  viewer: Viewer | null;
-}
-
-async function loadCourse(slug: string): Promise<CourseData> {
-  const [course, viewer] = await Promise.all([api.course(slug), api.viewer()]);
-  // Progress belongs to an account: signed out, nothing is done yet.
-  const progress = course && viewer ? await api.courseProgress(slug) : { done: [], resume: null };
-  return { course, progress, viewer };
-}
+const NO_PROGRESS: LessonProgress = { done: [], resume: null };
 
 /** A course: its goal, progress, modules of lessons, and the streams it draws from. */
 export function Course() {
   const slug = useSearchParams().get("slug") ?? "";
-  const state = useLoad(() => loadCourse(slug), [slug]);
-  const course = state.status === "ready" ? state.data.course : null;
+  // The outline is the catalog's and shows to everyone; progress is the
+  // account's and loads on its own, so sign-in being down leaves the outline.
+  const state = useLoad(() => api.course(slug), [slug]);
+  const course = state.status === "ready" ? state.data : null;
+  const session = useViewer();
+  const viewer = session.status === "signed-in" ? session.viewer : null;
+  const progress = useLoad(
+    async () => ({ slug, userId: viewer?.id, progress: course && viewer ? await api.courseProgress(slug) : NO_PROGRESS }),
+    [slug, course !== null, viewer?.id],
+  );
+  // Only the answer for this course and this account counts, never one loaded
+  // for an earlier session (signed out, or another account) or course.
+  const mine =
+    progress.status === "ready" && progress.data.slug === slug && progress.data.userId === viewer?.id
+      ? progress.data.progress
+      : null;
+  const account: AccountState =
+    session.status === "unknown"
+      ? { status: "error", retry: session.retry }
+      : progress.status === "error"
+        ? { status: "error", retry: progress.retry }
+        : session.status === "loading" || (viewer && !mine)
+          ? { status: "loading" }
+          : { status: "ready" };
 
   useEffect(() => {
     if (course) document.title = `${course.title} · asklog learn`;
@@ -61,7 +73,7 @@ export function Course() {
       </main>
     );
   }
-  if (!state.data.course) {
+  if (!state.data) {
     return (
       <main className={`container ${styles.page}`}>
         <EmptyState title="No course here" actions={<Button href="/courses">See all courses</Button>}>
@@ -72,7 +84,7 @@ export function Course() {
   }
   return (
     <main>
-      <CourseView course={state.data.course} progress={state.data.progress} viewer={state.data.viewer} />
+      <CourseView course={state.data} progress={mine ?? NO_PROGRESS} viewer={viewer} account={account} />
     </main>
   );
 }
