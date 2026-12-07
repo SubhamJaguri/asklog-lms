@@ -20,14 +20,15 @@ describe("Home", () => {
   it("offers the course in progress, courses and topics", async () => {
     render(<Home />);
     expect(await screen.findByText("Continue your course")).toBeTruthy();
-    // Until the course page ships, the lesson resumes at its moment on YouTube.
+    // Until the player ships, the lesson resumes at its moment on YouTube.
     expect(screen.getByRole("link", { name: /Resume lesson/ }).getAttribute("href")).toBe(
       "https://www.youtube.com/watch?v=g8xYFPCz1gY&t=10935s",
     );
     expect(screen.getByRole("heading", { name: "Courses" })).toBeTruthy();
-    // ...and courses show without a link to a page this build does not have.
-    expect(screen.queryByRole("link", { name: "Run Postgres in production on your own server" })).toBeNull();
-    expect(screen.getAllByText("Run Postgres in production on your own server").length).toBeGreaterThan(0);
+    // ...and each course links to its page.
+    for (const link of screen.getAllByRole("link", { name: "Run Postgres in production on your own server" })) {
+      expect(link.getAttribute("href")).toBe("/course?slug=postgres-in-production");
+    }
     expect(screen.getByRole("link", { name: "Databases" }).getAttribute("href")).toBe("/topics#databases");
   });
 
