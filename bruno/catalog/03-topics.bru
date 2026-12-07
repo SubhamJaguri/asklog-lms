@@ -1,0 +1,28 @@
+meta {
+  name: topics
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/catalog/topics
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+script:post-response {
+  const [first] = res.body.output.topics;
+  if (first) bru.setVar("topicSlug", first.slug);
+}
+
+tests {
+  test("lists categories and approved topics with section counts", function () {
+    expect(res.body.status).to.equal("ok");
+    expect(res.body.output.categories).to.be.an("array");
+    for (const topic of res.body.output.topics) expect(topic.sectionCount).to.be.a("number");
+  });
+}

@@ -67,7 +67,8 @@ export function rpcRouter(registry: Registry, resolveCaller: ResolveCaller): Rou
    */
   const context = async (req: Request): Promise<RequestContext | undefined> => {
     try {
-      return { caller: await resolveCaller(req) };
+      // req.ip is the client's address: the app trusts the one proxy in front of it (app.ts).
+      return { caller: await resolveCaller(req), client: req.ip };
     } catch (error) {
       console.error("[rpc] Could not resolve the caller", error instanceof Error ? error.name : typeof error);
       return undefined;

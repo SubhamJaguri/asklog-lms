@@ -1,0 +1,25 @@
+meta {
+  name: topic
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/catalog/topic
+  body: json
+  auth: none
+}
+
+body:json {
+  { "slug": "{{topicSlug}}" }
+}
+
+tests {
+  test("answers the topic page", function () {
+    expect(res.body.status).to.equal("ok");
+    const out = res.body.output;
+    expect(out.topic.slug).to.equal(bru.getVar("topicSlug"));
+    expect(out.sectionsPage.hasMore).to.equal(out.sections.length < out.stats.sections);
+    for (const key of ["prerequisites", "ladder", "sections", "related", "courses"]) expect(out[key]).to.be.an("array");
+  });
+}

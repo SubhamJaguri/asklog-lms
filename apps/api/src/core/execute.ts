@@ -1,3 +1,4 @@
+import { spend } from "./budget.js";
 import { ApiError } from "./errors.js";
 import { isPublic, type AnyApiFunction, type Envelope, type RequestContext } from "./types.js";
 
@@ -9,6 +10,10 @@ import { isPublic, type AnyApiFunction, type Envelope, type RequestContext } fro
 export async function executeFunction(fn: AnyApiFunction, rawInput: unknown, ctx: RequestContext): Promise<Envelope> {
   try {
     let output: unknown;
+    // Before any work, including a protected function's checks; every call in a batch counts.
+    if (fn.budget && !spend(fn.name, ctx.client ?? "unknown", fn.budget)) {
+      throw new ApiError("Too many requests. Wait a minute, then try again.", "RATE_LIMITED");
+    }
     if (isPublic(fn)) {
       output = await fn.run(parseInput(fn, rawInput), ctx);
     } else {

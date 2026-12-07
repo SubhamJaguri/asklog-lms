@@ -1,0 +1,30 @@
+meta {
+  name: courses
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/catalog/courses
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+script:post-response {
+  const [first] = res.body.output.courses;
+  if (first) bru.setVar("courseSlug", first.slug);
+}
+
+tests {
+  test("lists published courses", function () {
+    expect(res.body.status).to.equal("ok");
+    for (const course of res.body.output.courses) {
+      expect(course.lessonCount).to.be.a("number");
+      expect(course.publishedAt).to.be.a("string");
+    }
+  });
+}

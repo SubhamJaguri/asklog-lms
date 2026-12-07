@@ -21,6 +21,8 @@ export const API_ERROR_CODES = [
   "INVALID_INPUT",
   /** There is no function by that name. */
   "UNKNOWN_FUNCTION",
+  /** Too many calls of this function in the last minute: wait, then call again. */
+  "RATE_LIMITED",
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 

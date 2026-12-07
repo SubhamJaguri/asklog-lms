@@ -1,0 +1,34 @@
+meta {
+  name: course
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/catalog/course
+  body: json
+  auth: none
+}
+
+body:json {
+  { "slug": "{{courseSlug}}" }
+}
+
+script:post-response {
+  const lessons = res.body.output.modules.flatMap((m) => m.lessons);
+  const playable = lessons.find((l) => l.available);
+  if (playable) bru.setVar("videoId", playable.video.id);
+}
+
+tests {
+  test("answers modules of lessons, each saying whether it can play", function () {
+    expect(res.body.status).to.equal("ok");
+    const lessons = res.body.output.modules.flatMap((m) => m.lessons);
+    expect(lessons.length).to.equal(res.body.output.course.lessonCount);
+    for (const lesson of lessons) {
+      expect(lesson.available).to.equal(lesson.unavailableReason === null);
+      // An unavailable lesson is a placeholder: nothing that would let it play.
+      if (!lesson.available) expect(lesson.video).to.equal(null);
+    }
+  });
+}
