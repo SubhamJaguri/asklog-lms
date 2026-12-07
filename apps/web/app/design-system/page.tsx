@@ -261,6 +261,7 @@ export default function DesignSystem() {
               Player: every section of the stream. Three states, three shapes
             </p>
             <SegmentRibbon
+              ticks
               duration={18663}
               segments={SEGMENTS.map(([start, end, title, state], i) => ({
                 id: String(i),

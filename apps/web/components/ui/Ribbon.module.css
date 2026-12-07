@@ -134,17 +134,13 @@
   top: 0;
 }
 
-.ticks > span:first-child {
-  transform: none;
-}
-
-.ticks > span:not(:first-child) {
+/* Hour marks are centred on their time; 0:00 and the end align to the edges. */
+.ticks > span:not(:first-child, .tickEnd) {
   transform: translateX(-50%);
 }
 
 .ticks > .tickEnd {
   right: 0;
-  transform: none;
 }
 
 .legend {
