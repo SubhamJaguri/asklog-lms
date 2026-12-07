@@ -16,6 +16,8 @@ export function TabBar() {
   const path = usePathname();
   // The search page's own bar has a way back; results get the whole screen.
   if (path === "/search") return null;
+  // The sign-in page is a screen of its own.
+  if (path === "/sign-in") return null;
   return (
     <nav aria-label="Main" className={styles.bar}>
       {TABS.map((tab) => {
