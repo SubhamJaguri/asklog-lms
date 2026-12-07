@@ -85,12 +85,18 @@ in the `production` environment, then delete the old deploy key.
 
    ```sh
    # Every unfinished Deploy run, filtered by GitHub and paged through to
-   # the end (not just the newest page): prints nothing when the queue is empty.
-   for state in requested queued pending waiting in_progress; do
-     gh api --paginate \
-       "repos/asklog/asklog-lms/actions/workflows/deploy.yml/runs?status=$state&per_page=100" \
-       --jq '.workflow_runs[] | "\(.id) \(.status) \(.head_sha)"'
-   done
+   # the end (not just the newest page). The queue is empty only when this
+   # prints nothing AND ends with "queue empty": if any GitHub call fails it
+   # stops with "queue UNKNOWN" and a non-zero exit instead.
+   (
+     for state in requested queued pending waiting in_progress; do
+       gh api --paginate \
+         "repos/asklog/asklog-lms/actions/workflows/deploy.yml/runs?status=$state&per_page=100" \
+         --jq '.workflow_runs[] | "\(.id) \(.status) \(.head_sha)"' ||
+         { echo "queue UNKNOWN: listing '$state' runs failed; do not go on" >&2; exit 1; }
+     done
+     echo "queue empty" >&2
+   )
    ```
 2. **Revert on `main`.** Open and merge a pull request that reverts the bad
    change.
