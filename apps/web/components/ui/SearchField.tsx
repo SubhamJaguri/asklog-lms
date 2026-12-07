@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { claimShortcut, onShortcutChange, shortcutEnabled } from "@/lib/shortcuts";
 import { Icon } from "./Icon";
 import styles from "./SearchField.module.css";
 
@@ -14,9 +15,14 @@ interface SearchFieldProps {
   onSearch?: (query: string) => void;
   autoFocus?: boolean;
   className?: string;
+  /** Take the "/" shortcut while this field is on screen. */
+  shortcut?: boolean;
 }
 
-/** Search any topic. The bar takes a "/" shortcut from anywhere on the page. */
+/**
+ * Search any topic. A field with `shortcut` is focused by "/" from anywhere
+ * on the page, unless the learner turned the shortcut off.
+ */
 export function SearchField({
   variant = "bar",
   defaultValue = "",
@@ -24,6 +30,7 @@ export function SearchField({
   onSearch,
   autoFocus,
   className,
+  shortcut = false,
 }: SearchFieldProps) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -31,18 +38,19 @@ export function SearchField({
 
   useEffect(() => setValue(defaultValue), [defaultValue]);
 
+  const [hint, setHint] = useState(false);
+
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      e.preventDefault();
-      input.current?.focus();
-      input.current?.select();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    if (!shortcut) return;
+    const update = () => setHint(shortcutEnabled());
+    update();
+    const release = claimShortcut(() => input.current);
+    const unsubscribe = onShortcutChange(update);
+    return () => {
+      release();
+      unsubscribe();
+    };
+  }, [shortcut]);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -93,11 +101,11 @@ export function SearchField({
         >
           <Icon name="close" size={16} strokeWidth={2} />
         </button>
-      ) : (
+      ) : hint ? (
         <kbd className={styles.kbd} aria-hidden="true">
           /
         </kbd>
-      )}
+      ) : null}
     </form>
   );
 }

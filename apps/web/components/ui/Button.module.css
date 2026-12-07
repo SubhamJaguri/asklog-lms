@@ -84,7 +84,7 @@
 }
 
 .teal:hover {
-  filter: brightness(1.08);
+  background: var(--teal-hover);
 }
 
 .soft {

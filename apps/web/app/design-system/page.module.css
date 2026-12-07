@@ -14,6 +14,12 @@
   margin-bottom: 16px;
 }
 
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .lede {
   max-width: 740px;
   margin-top: 20px;
@@ -139,7 +145,7 @@
   min-width: 0;
 }
 
-.swatches .t-mono {
+.swatches :global(.t-mono) {
   font-size: 11.5px;
 }
 
@@ -220,7 +226,7 @@
   gap: 16px;
 }
 
-.space .t-mono {
+.space :global(.t-mono) {
   font-size: 12px;
   font-weight: 400;
 }
@@ -249,7 +255,7 @@
   height: 50px;
 }
 
-.shape .t-mono {
+.shape :global(.t-mono) {
   font-size: 11px;
   font-weight: 400;
 }

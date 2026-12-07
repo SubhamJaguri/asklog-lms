@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/Progress";
 import { SegmentRibbon, SpanRibbon } from "@/components/ui/Ribbon";
 import { SearchField } from "@/components/ui/SearchField";
 import { streamName } from "@/components/ui/SectionCard";
+import { setShortcutEnabled } from "@/lib/shortcuts";
 import { router } from "./helpers/navigation";
 
 const push = router.push;
@@ -83,7 +84,8 @@ describe("Level and Progress", () => {
 
   it("gives progress as a count", () => {
     render(<Progress done={5} total={13} />);
-    expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("5 of 13 done");
+    const bar = screen.getByRole("progressbar", { name: "Course progress" });
+    expect(bar.getAttribute("aria-valuetext")).toBe("5 of 13 done");
   });
 });
 
@@ -101,9 +103,38 @@ describe("SearchField", () => {
   });
 
   it("focuses on the / shortcut", async () => {
-    render(<SearchField />);
+    render(<SearchField shortcut />);
     await userEvent.keyboard("/");
     expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  });
+
+  it("gives the shortcut to one field only, the latest", async () => {
+    render(
+      <>
+        <SearchField shortcut defaultValue="first" />
+        <SearchField defaultValue="no shortcut" />
+        <SearchField shortcut defaultValue="latest" />
+      </>,
+    );
+    await userEvent.keyboard("/");
+    expect((document.activeElement as HTMLInputElement).value).toBe("latest");
+  });
+
+  it("leaves / alone while typing elsewhere, or once turned off", async () => {
+    render(
+      <>
+        <input aria-label="Notes" />
+        <SearchField shortcut />
+      </>,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: "Notes" }), "a/b");
+    expect((screen.getByRole("textbox", { name: "Notes" }) as HTMLInputElement).value).toBe("a/b");
+
+    setShortcutEnabled(false);
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("/");
+    expect(document.activeElement).toBe(document.body);
+    setShortcutEnabled(true);
   });
 });
 

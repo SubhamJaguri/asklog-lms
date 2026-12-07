@@ -1,6 +1,7 @@
 import { dark, light, type Colors } from "@asklog-lms/design";
 import type { Metadata } from "next";
 import type { CSSProperties, ReactNode } from "react";
+import { ShortcutSwitch } from "@/components/site/ShortcutSwitch";
 import { ThemeSwitch } from "@/components/site/ThemeSwitch";
 import { Button, ButtonTime } from "@/components/ui/Button";
 import { Chip, FilterChip, SelectChip } from "@/components/ui/Chip";
@@ -24,7 +25,9 @@ export const metadata: Metadata = {
 };
 
 /** The swatches: every token but those that only repeat another. */
-const COLOURS = (Object.keys(light) as (keyof Colors)[]).filter((k) => !["ink", "onInk", "thumb", "dangerSoft"].includes(k));
+const COLOURS = (Object.keys(light) as (keyof Colors)[]).filter(
+  (k) => !["ink", "onInk", "thumb", "dangerSoft", "tealHover"].includes(k),
+);
 
 const CONTRAST = [
   ["--text-2 on any surface", "6.0:1", "5.7:1", "4.5:1"],
@@ -99,7 +102,10 @@ export default function DesignSystem() {
             <p className="t-eyebrow" style={{ color: "var(--amber-ink)" }}>
               The look: Timecode
             </p>
-            <ThemeSwitch />
+            <div className={styles.switches}>
+              <ThemeSwitch />
+              <ShortcutSwitch />
+            </div>
           </div>
           <h1 className="t-display">The minute is the product.</h1>
           <p className={styles.lede}>
@@ -264,7 +270,7 @@ export default function DesignSystem() {
                 state,
               }))}
             />
-            <div style={{ marginTop: 14 }}>
+            <div style={{ marginTop: 4 }}>
               <RibbonLegend nowLabel="Now (outlined, marked NOW)" />
             </div>
             <p className={styles.sub} style={{ marginTop: 20 }}>

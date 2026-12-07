@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import Script from "next/script";
 import type { ReactNode } from "react";
 import { dark, light } from "@asklog-lms/design";
 import { SiteHeader } from "@/components/site/SiteHeader";
@@ -51,11 +50,14 @@ export default function Layout({ children }: { children: ReactNode }) {
     >
       <head>
         <style dangerouslySetInnerHTML={{ __html: themeCss() }} />
+        {/*
+          Parsed and run before the first paint, apart from Next's own
+          scripts, so a theme chosen in this browser never flashes the
+          system's first.
+        */}
+        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_SCRIPT }} />
       </head>
       <body>
-        <Script id="appearance" strategy="beforeInteractive">
-          {APPEARANCE_SCRIPT}
-        </Script>
         <SiteHeader />
         {children}
         <TabBar />

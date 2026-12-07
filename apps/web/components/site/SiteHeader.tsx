@@ -40,7 +40,7 @@ export function SiteHeader({ user, wide }: SiteHeaderProps) {
           <Nav path={path} items={NAV} className={styles.navStart} />
         ) : (
           <div className={styles.search}>
-            <Suspense fallback={<SearchField />}>
+            <Suspense fallback={<SearchField shortcut />}>
               <HeaderSearch />
             </Suspense>
           </div>
@@ -65,7 +65,7 @@ export function SiteHeader({ user, wide }: SiteHeaderProps) {
 function HeaderSearch() {
   const params = useSearchParams();
   const path = usePathname();
-  return <SearchField defaultValue={path === "/search" ? (params.get("q") ?? "") : ""} />;
+  return <SearchField shortcut defaultValue={path === "/search" ? (params.get("q") ?? "") : ""} />;
 }
 
 function Nav({ path, items, className }: { path: string; items: typeof NAV; className?: string }) {

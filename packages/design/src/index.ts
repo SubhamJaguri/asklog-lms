@@ -29,6 +29,8 @@ export const light = {
   onAmber: "#1C1305",
   /** Progress, done, watched. */
   teal: "#0E7C7B",
+  /** Teal under the pointer: further from on-teal, never closer. */
+  tealHover: "#0A6766",
   tealSoft: "#D6EDEA",
   onTeal: "#FFFFFF",
   /** Errors only. */
@@ -55,6 +57,7 @@ export const dark: typeof light = {
   amberInk: "#F4B24C",
   onAmber: "#1C1305",
   teal: "#3DB5AE",
+  tealHover: "#5CC3BD",
   tealSoft: "#15302E",
   onTeal: "#0F1113",
   danger: "#F07A63",

@@ -18,6 +18,7 @@ describe("approved palette accessibility (WCAG 2.2 AA)", () => {
       expect(contrast(c.amberInk, c.amberSoft)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(c.onAmber, c.amber)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(c.onTeal, c.teal)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c.onTeal, c.tealHover)).toBeGreaterThanOrEqual(contrast(c.onTeal, c.teal));
       expect(contrast(c.onInk, c.ink)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(c.danger, c.dangerSoft)).toBeGreaterThanOrEqual(4.5);
     });

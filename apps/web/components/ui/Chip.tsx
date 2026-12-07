@@ -43,10 +43,13 @@ interface SelectChipProps extends SelectHTMLAttributes<HTMLSelectElement> {
   children: ReactNode;
 }
 
-/** A native select drawn as an outlined chip, such as "Any length". */
+/**
+ * A native select drawn as an outlined chip, such as "Any length". The select
+ * itself is the 44 px target; the chip is drawn behind it.
+ */
 export function SelectChip({ label, children, className, ...rest }: SelectChipProps) {
   return (
-    <span className={[styles.selectWrap, "hit", className].filter(Boolean).join(" ")}>
+    <span className={[styles.selectWrap, className].filter(Boolean).join(" ")}>
       <select aria-label={label} className={styles.select} {...rest}>
         {children}
       </select>
