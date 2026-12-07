@@ -19,7 +19,7 @@ import type {
   LessonUnavailableReason,
 } from "@asklog-lms/contracts";
 import { and, asc, desc, eq, ilike, inArray, notInArray, sql } from "drizzle-orm";
-import { iso, lessonRows, lessonUnavailable, type LessonRow } from "../../catalog/read.js";
+import { iso, lessonRows, lessonUnavailable, nextPageReachable, type LessonRow } from "../../catalog/read.js";
 import { ApiError } from "../../core/errors.js";
 import type { Db } from "../../db/client.js";
 import { violatesUnique } from "../../db/errors.js";
@@ -148,6 +148,7 @@ export async function publishCourse(db: Db, courseId: string, published: boolean
     const course = await lockCourse(tx, courseId);
     if (published === (course.status === "published")) return;
     if (published) {
+      await lockSources(tx, courseId);
       const rows = await lessonRows([courseId], tx);
       if (rows.length === 0) throw new ApiError("Add a lesson before publishing.", "CONFLICT");
       const blocked = rows.filter((row) => lessonUnavailable(row) !== null);
@@ -173,7 +174,10 @@ export async function saveOutline(db: Db, { courseId, modules }: AdminCourseOutl
   await db.transaction(async (tx) => {
     const course = await lockCourse(tx, courseId);
     const planned = modules.flatMap((module, m) => module.lessons.map((lesson) => ({ ...lesson, module: m })));
-    await checkOutline(tx, courseId, modules, planned);
+    if (course.status === "published" && planned.length === 0) {
+      throw new ApiError("A published course needs a lesson: take it back to draft before emptying it.", "CONFLICT");
+    }
+    const unchanged = await checkOutline(tx, courseId, modules, planned);
 
     // Out of the way first: what goes, then everything kept onto negative positions.
     const keptLessons = planned.flatMap((lesson) => (lesson.id ? [lesson.id] : []));
@@ -241,10 +245,10 @@ export async function saveOutline(db: Db, { courseId, modules }: AdminCourseOutl
     }
     await tx.update(courses).set({ updatedAt: now }).where(eq(courses.id, courseId));
 
-    // A published course gains only lessons that play now.
+    // A published course gains only lessons that play now; a kept lesson pointed somewhere else counts as gained.
     if (course.status === "published") {
-      const kept = new Set(keptLessons);
-      const added = (await lessonRows([courseId], tx)).filter((row) => !kept.has(row.id));
+      await lockSources(tx, courseId);
+      const added = (await lessonRows([courseId], tx)).filter((row) => !unchanged.has(row.id));
       const blocked = added.filter((row) => lessonUnavailable(row) !== null);
       if (blocked.length) throw cannotPlay(blocked);
     }
@@ -254,15 +258,25 @@ export async function saveOutline(db: Db, { courseId, modules }: AdminCourseOutl
 
 type PlannedLesson = AdminCourseOutline["modules"][number]["lessons"][number] & { module: number };
 
-/** Refuses an outline that names another course's modules or lessons, repeats one, or points at what cannot be a lesson. */
+/**
+ * Refuses an outline that names another course's modules or lessons, repeats
+ * one, or points at what cannot be a lesson. Answers the kept lessons that
+ * still point at the same section or video.
+ */
 async function checkOutline(
   tx: Tx,
   courseId: string,
   modules: AdminCourseOutline["modules"],
   planned: PlannedLesson[],
-): Promise<void> {
+): Promise<Set<string>> {
   const existing = await tx
-    .select({ moduleId: courseModules.id, lessonId: lessons.id })
+    .select({
+      moduleId: courseModules.id,
+      lessonId: lessons.id,
+      kind: lessons.kind,
+      sectionId: lessons.sectionId,
+      videoId: lessons.videoId,
+    })
     .from(courseModules)
     .leftJoin(lessons, eq(lessons.moduleId, courseModules.id))
     .where(eq(courseModules.courseId, courseId));
@@ -295,6 +309,36 @@ async function checkOutline(
     const found = await tx.select({ id: videos.id }).from(videos).where(inArray(videos.id, videoIds));
     if (found.length !== videoIds.length) throw invalid("a video is missing");
   }
+
+  const stored = new Map(existing.flatMap((row) => (row.lessonId ? [[row.lessonId, row]] : [])));
+  return new Set(
+    planned.flatMap((lesson) => {
+      const before = lesson.id ? stored.get(lesson.id) : undefined;
+      const same =
+        before !== undefined &&
+        before.kind === lesson.kind &&
+        (lesson.kind === "section" ? before.sectionId === lesson.sectionId : before.videoId === lesson.videoId);
+      return same ? [lesson.id!] : [];
+    }),
+  );
+}
+
+/**
+ * Holds the course's sections and videos until commit, so what a check finds
+ * playable stays so: a withdrawal by the ingest, or a section's rejection,
+ * waits for this transaction, then sees the course as it was left.
+ */
+async function lockSources(tx: Tx, courseId: string): Promise<void> {
+  const lessonsOf = sql`select ${lessons.sectionId}, ${lessons.videoId} from ${lessons}
+    join ${courseModules} on ${courseModules.id} = ${lessons.moduleId}
+    where ${courseModules.courseId} = ${courseId}`;
+  await tx.execute(sql`select id from ${sections} where id in (select section_id from (${lessonsOf}) l) order by id for share`);
+  await tx.execute(sql`
+    select id from ${videos}
+    where id in (select video_id from (${lessonsOf}) l)
+       or id in (select ${sections.videoId} from ${sections} where ${sections.id} in (select section_id from (${lessonsOf}) l))
+    order by id for share
+  `);
 }
 
 async function lockCourse(tx: Tx, courseId: string): Promise<CourseRow> {
@@ -339,7 +383,7 @@ export async function library(db: Db, { kind, query, limit, offset }: AdminLibra
       .orderBy(...newestFirst)
       .limit(limit + 1)
       .offset(offset);
-    return { sections: [], videos: rows.slice(0, limit).map(toLibraryVideo), page: { limit, offset, hasMore: rows.length > limit } };
+    return { sections: [], videos: rows.slice(0, limit).map(toLibraryVideo), page: { limit, offset, hasMore: rows.length > limit && nextPageReachable({ limit, offset }) } };
   }
   const rows = await db
     .select({
@@ -358,7 +402,7 @@ export async function library(db: Db, { kind, query, limit, offset }: AdminLibra
   return {
     sections: rows.slice(0, limit).map(({ video, ...section }) => ({ ...section, video: toLibraryVideo(video) })),
     videos: [],
-    page: { limit, offset, hasMore: rows.length > limit },
+    page: { limit, offset, hasMore: rows.length > limit && nextPageReachable({ limit, offset }) },
   };
 }
 

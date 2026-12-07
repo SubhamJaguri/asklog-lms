@@ -172,7 +172,7 @@ export async function search(input: z.output<typeof searchInputSchema>): Promise
 }
 
 /** Whether the next page's offset is one a caller may ask for. */
-function nextPageReachable(page: { limit: number; offset: number }): boolean {
+export function nextPageReachable(page: { limit: number; offset: number }): boolean {
   return page.offset + page.limit <= PAGE_OFFSET_MAX;
 }
 
