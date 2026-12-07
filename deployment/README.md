@@ -74,7 +74,8 @@ the kinds the app is made of, and nothing cluster-wide.
   `nginx-unprivileged` on port 8080 as uid 101. `/health` answers from nginx.
 
 Base images are pinned by digest and the workflow actions by commit SHA;
-bump them by hand. The GHCR packages are public, so the
+bump them by hand. The repository's Actions settings require full-SHA pins,
+so a workflow step that uses a tag or branch fails to start. The GHCR packages are public, so the
 cluster pulls them without credentials.
 
 Build one locally from the repo root:
