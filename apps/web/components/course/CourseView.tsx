@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatDate, formatLength, formatTimecode, plural } from "@asklog-lms/design";
+import { formatDate, formatLength, formatTimecode, plural, youtubeUrl } from "@asklog-lms/design";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { LessonRow } from "@/components/ui/LessonRow";
@@ -56,8 +56,17 @@ export function CourseView({ course, progress, viewer, account = { status: "read
     return lessonPlayHref(course.slug, lesson.id, video.externalId, saved ?? lessonRange(lesson).start);
   };
 
+  /** A lesson on YouTube from its start: what plays when no account can be asked. */
+  const watchHref = (lesson: PlayableLesson) => {
+    const video = lesson.kind === "section" ? lesson.section.video : lesson.video;
+    return youtubeUrl(video.externalId, lessonRange(lesson).start);
+  };
+
   // Signed out, starting the course (from the card or any lesson) asks to sign in first.
   const startHref = signInHref(courseHref(course.slug), "start-course");
+  // When sign-in cannot be asked, the lessons play on YouTube, without saving progress.
+  const rowHref = (lesson: PlayableLesson) =>
+    viewer ? playHref(lesson) : account.status === "error" ? watchHref(lesson) : startHref;
 
   const action =
     stats.available === 0 ? (
@@ -68,7 +77,11 @@ export function CourseView({ course, progress, viewer, account = { status: "read
       </p>
     ) : account.status === "error" ? (
       <div className={styles.accountError}>
-        <p className={styles.note}>Your progress could not be loaded. The lessons below still play.</p>
+        <p className={styles.note}>
+          {viewer
+            ? "Your progress could not be loaded. The lessons below still play."
+            : "Sign-in cannot be reached right now, so progress will not be saved. The lessons below play on YouTube."}
+        </p>
         <Button variant="outline" block onClick={account.retry}>
           Try again
         </Button>
@@ -209,7 +222,7 @@ export function CourseView({ course, progress, viewer, account = { status: "read
                         <LessonRow
                           state={state}
                           title={lesson.title}
-                          href={!playable(lesson) ? undefined : viewer ? playHref(lesson) : startHref}
+                          href={playable(lesson) ? rowHref(lesson) : undefined}
                           number={lessons.find((entry) => entry.lesson.id === lesson.id)?.number}
                           youtubeId={lessonVideo(lesson)?.externalId}
                           courseVideo={lesson.kind === "video"}

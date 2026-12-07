@@ -22,7 +22,7 @@ describe("Course page", () => {
     session.current = { status: "unknown", retry: vi.fn() };
     open();
     expect(await screen.findByRole("heading", { name: /Run Postgres in production/ })).toBeTruthy();
-    expect(screen.getByText(/Your progress could not be loaded/)).toBeTruthy();
+    expect(screen.getByText(/Sign-in cannot be reached right now/)).toBeTruthy();
   });
 
   it("drops the learner's progress as soon as they sign out", async () => {

@@ -36,6 +36,10 @@ describe("CourseView", () => {
     screen.getByRole("button", { name: "Try again" }).click();
     expect(retried).toBe(true);
     expect(screen.queryByRole("link", { name: "Sign in to start" })).toBeNull();
+    // With no account to ask, the lessons play on YouTube, and the notice says progress is not kept.
+    expect(screen.getByText(/progress will not be saved/)).toBeTruthy();
+    const first = screen.getByRole("link", { name: /Serverless runs Postgres out of connections/ });
+    expect(first.getAttribute("href")).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=/);
   });
 
   it("resumes the lesson at the saved place", () => {
