@@ -56,7 +56,7 @@ describe("api client", () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("https://learn-api.example/catalog/search");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body as string)).toEqual({ query: "pg", level: "advanced", limit: 50 });
+    expect(JSON.parse(init.body as string)).toEqual({ query: "pg", level: "advanced", limit: 50, offset: 0 });
     expect(init.credentials).toBe("omit");
     expect(result.total).toBe(1);
     expect(result.hits[0]?.section.endSeconds).toBeNull();
@@ -67,6 +67,34 @@ describe("api client", () => {
         { text: " runs out", matched: false },
       ],
     });
+  });
+
+  it("reads on through the api's pages until a filtered search has enough, and says where more start", async () => {
+    const row = (id: string, length: number) => ({
+      section: {
+        id,
+        title: id,
+        summary: null,
+        level: null,
+        startSeconds: 0,
+        endSeconds: length,
+        isPick: false,
+        video: { id: "v", externalId: "x", kind: "live", title: "t", publishedAt: null, durationSeconds: null, thumbnailUrl: null },
+        topics: [],
+      },
+      match: [],
+    });
+    // Page 1 holds only long sections; the short ones are on page 2.
+    const pages = [
+      { results: Array.from({ length: 50 }, (_, i) => row(`long${i}`, 3000)), page: { limit: 50, offset: 0, hasMore: true } },
+      { results: Array.from({ length: 50 }, (_, i) => row(`short${i}`, 300)), page: { limit: 50, offset: 50, hasMore: true } },
+    ];
+    let call = 0;
+    const { api, fetch } = await withApi(() => ({ status: "ok", output: pages[call++] }));
+    const result = await api.search({ q: "pg", length: "short" });
+    expect(result.total).toBe(50);
+    expect(result.nextOffset).toBe(100);
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body as string).offset)).toEqual([0, 50]);
   });
 
   it("reads home's stats and stream list as absent while the api does not offer them", async () => {

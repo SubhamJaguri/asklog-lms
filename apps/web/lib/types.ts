@@ -154,6 +154,8 @@ export interface SearchResponse {
   related: string[];
   /** Close searches when nothing matched. */
   suggestions: string[];
+  /** Where the next page of matches starts, or null when these are all of them. */
+  nextOffset: number | null;
 }
 
 /** A section's place in a topic's "learn it in order" ladder. */

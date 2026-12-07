@@ -112,6 +112,7 @@ function search({ q, level, length = "any", time = "any", sort = "best" }: Searc
     course,
     related: topic?.slug === "postgres" ? ["pgbouncer pool modes", "serverless postgres", "rbac vs rls", "load testing"] : [],
     suggestions: hits.length === 0 ? ["k3s on a vps", "why i skip aws managed services"] : [],
+    nextOffset: null,
   };
 }
 

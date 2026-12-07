@@ -20,10 +20,14 @@ describe("Home", () => {
   it("offers the course in progress, courses and topics", async () => {
     render(<Home />);
     expect(await screen.findByText("Continue your course")).toBeTruthy();
+    // Until the course page ships, the lesson resumes at its moment on YouTube.
     expect(screen.getByRole("link", { name: /Resume lesson/ }).getAttribute("href")).toBe(
-      "/learn?course=postgres-in-production&lesson=lesson-6",
+      "https://www.youtube.com/watch?v=g8xYFPCz1gY&t=10935s",
     );
     expect(screen.getByRole("heading", { name: "Courses" })).toBeTruthy();
+    // ...and courses show without a link to a page this build does not have.
+    expect(screen.queryByRole("link", { name: "Run Postgres in production on your own server" })).toBeNull();
+    expect(screen.getAllByText("Run Postgres in production on your own server").length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Databases" }).getAttribute("href")).toBe("/topics#databases");
   });
 
@@ -55,6 +59,60 @@ describe("Search", () => {
     const levels = screen.getAllByRole("group").find((g) => g.getAttribute("aria-labelledby") === "level-label")!;
     await userEvent.click(within(levels).getByRole("button", { name: "Advanced" }));
     expect(router.replace).toHaveBeenCalledWith("/search?q=postgres&level=advanced", { scroll: false });
+  });
+
+  it("reads the api's next page when the matches in hand are all shown", async () => {
+    at("/search?q=postgres");
+    const hit = (id: string) => ({
+      section: {
+        id,
+        video: { id: "v", externalId: "pBhwsd6CHpM", title: "t", kind: "live" as const, publishedAt: "2026-10-23", durationSeconds: 30083 },
+        startSeconds: 60,
+        endSeconds: 120,
+        title: `Section ${id}`,
+        level: null,
+        topics: [],
+      },
+      quote: { at: null, parts: [{ text: "postgres", matched: true }] },
+    });
+    const answer = (ids: string[], nextOffset: number | null) => ({
+      query: "postgres",
+      total: ids.length,
+      streamCount: 1,
+      totalSeconds: 60 * ids.length,
+      hits: ids.map(hit),
+      related: [],
+      suggestions: [],
+      nextOffset,
+    });
+    const search = vi
+      .spyOn(api, "search")
+      .mockResolvedValueOnce(answer(["a", "b"], 50))
+      .mockResolvedValueOnce(answer(["c"], null));
+    render(<Search />);
+    expect(await screen.findAllByRole("article")).toHaveLength(2);
+    expect(screen.getByText(/^2\+$/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Show more sections" }));
+    expect(await screen.findAllByRole("article")).toHaveLength(3);
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ q: "postgres" }), 50);
+    expect(screen.queryByRole("button", { name: /more sections/ })).toBeNull();
+  });
+
+  it("does not promise close searches it does not have", async () => {
+    at("/search?q=nothing");
+    vi.spyOn(api, "search").mockResolvedValue({
+      query: "nothing",
+      total: 0,
+      streamCount: 0,
+      totalSeconds: 0,
+      hits: [],
+      related: [],
+      suggestions: [],
+      nextOffset: null,
+    });
+    render(<Search />);
+    expect(await screen.findByText("Nothing in the streams matches it yet.")).toBeTruthy();
+    expect(screen.queryByText(/These are close/)).toBeNull();
   });
 
   it("says when nothing matches", async () => {

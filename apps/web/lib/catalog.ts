@@ -18,6 +18,7 @@ import type {
   CourseSummary,
   LadderStep,
   LengthFilter,
+  SearchHit,
   SearchQuery,
   SearchResponse,
   Section,
@@ -78,13 +79,14 @@ const LENGTHS: Record<LengthFilter, [number, number]> = {
 const DAYS: Record<TimeFilter, number> = { any: Infinity, month: 31, quarter: 92, year: 366 };
 
 /**
- * Search results for the page. catalog/search ranks and filters by level;
- * length, date and the other orders apply here, to the page it answered.
+ * One page of catalog/search as the page's hits. catalog/search ranks and
+ * filters by level; length and date filter here, so a page can yield fewer
+ * hits than it had rows (lib/api.ts reads on until it has enough).
  */
-export function toSearch(query: SearchQuery, out: WireSearchOutput, now = Date.now()): SearchResponse {
+export function refineHits(query: SearchQuery, out: WireSearchOutput, now = Date.now()): SearchHit[] {
   const [min, max] = LENGTHS[query.length ?? "any"];
   const since = now - DAYS[query.time ?? "any"] * 86_400_000;
-  const hits = out.results
+  return out.results
     .map((r) => ({ section: toSection(r.section), quote: { at: null, parts: r.match } }))
     .filter(({ section }) => {
       const length = sectionLength(section);
@@ -93,6 +95,11 @@ export function toSearch(query: SearchQuery, out: WireSearchOutput, now = Date.n
       const inTime = since === -Infinity || (published !== null && published >= since);
       return inLength && inTime;
     });
+}
+
+/** The hits found so far as a response: ordered as asked, with their counts and where more start. */
+export function searchResponse(query: SearchQuery, found: SearchHit[], nextOffset: number | null): SearchResponse {
+  const hits = [...found];
   if (query.sort === "newest") hits.sort((a, b) => newestFirst(a.section.video.publishedAt, b.section.video.publishedAt));
   if (query.sort === "shortest") {
     hits.sort((a, b) => (sectionLength(a.section) ?? Infinity) - (sectionLength(b.section) ?? Infinity));
@@ -105,19 +112,26 @@ export function toSearch(query: SearchQuery, out: WireSearchOutput, now = Date.n
     hits,
     related: [],
     suggestions: [],
+    nextOffset,
   };
 }
 
-/** Categories in the streamer's order, each with its topics by name. */
+/** The group for public topics not filed under a category yet, last in the list. */
+export const OTHER_CATEGORY = { slug: "uncategorized", name: "Other topics" } as const;
+
+/** Categories in the streamer's order, each with its topics by name; uncategorized topics go under "Other topics". */
 export function toCategories(out: WireTopicsOutput): Category[] {
-  return [...out.categories]
+  const known = new Set(out.categories.map((c) => c.slug));
+  const ref = ({ slug, name }: { slug: string; name: string }) => ({ slug, name });
+  const filed = [...out.categories]
     .sort((a, b) => a.position - b.position)
     .map((c) => ({
       slug: c.slug,
       name: c.name,
-      topics: out.topics.filter((t) => t.category?.slug === c.slug).map(({ slug, name }) => ({ slug, name })),
-    }))
-    .filter((c) => c.topics.length > 0);
+      topics: out.topics.filter((t) => t.category?.slug === c.slug).map(ref),
+    }));
+  const other = out.topics.filter((t) => !t.category || !known.has(t.category.slug)).map(ref);
+  return [...filed, { ...OTHER_CATEGORY, topics: other }].filter((c) => c.topics.length > 0);
 }
 
 /**

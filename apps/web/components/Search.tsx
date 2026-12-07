@@ -8,13 +8,15 @@ import { Button } from "@/components/ui/Button";
 import { Chip, FilterChip, SelectChip } from "@/components/ui/Chip";
 import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
+import { MaybeLink } from "@/components/ui/SmartLink";
 import { SectionCard } from "@/components/ui/SectionCard";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { VideoThumb } from "@/components/ui/VideoThumb";
 import { api } from "@/lib/api";
 import { categoryHref, courseHref, playHref, searchHref, topicHref } from "@/lib/links";
 import { popularSearches } from "@/lib/popular";
-import type { LengthFilter, Level, SearchQuery, SearchResponse, SearchSort, TimeFilter } from "@/lib/types";
+import { searchResponse } from "@/lib/catalog";
+import type { LengthFilter, Level, SearchHit, SearchQuery, SearchResponse, SearchSort, TimeFilter } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Search.module.css";
 
@@ -63,6 +65,24 @@ export function Search() {
   const state = useLoad(() => (query.q ? api.search(query) : Promise.resolve(null)), [key]);
   const [shown, setShown] = useState({ key, count: PAGE });
   const count = shown.key === key ? shown.count : PAGE;
+  // Matches read after the first answer, from the api's next pages.
+  const [later, setLater] = useState<Later>({ key, hits: [], nextOffset: undefined, status: "idle" });
+  const more = later.key === key ? later : NO_LATER;
+  const first = state.status === "ready" ? state.data : null;
+  const data = first && withLater(query, first, more);
+
+  function showMore() {
+    if (!data) return;
+    setShown({ key, count: count + PAGE * 3 });
+    // Read the next page only once the matches in hand are all shown.
+    if (count + PAGE * 3 <= data.total || data.nextOffset === null || more.status === "loading") return;
+    const offset = data.nextOffset;
+    setLater({ ...more, key, status: "loading" });
+    api.search(query, offset).then(
+      (next) => setLater({ key, hits: [...more.hits, ...next.hits], nextOffset: next.nextOffset, status: "idle" }),
+      () => setLater({ ...more, key, status: "failed" }),
+    );
+  }
 
   const change = (next: Partial<SearchQuery>) => router.replace(searchHref({ ...query, ...next }), { scroll: false });
 
@@ -84,8 +104,8 @@ export function Search() {
           ) : (
             <>
               <div className={styles.top}>
-                {state.status === "ready" && state.data && state.data.total > 0 ? (
-                  <Summary data={state.data} />
+                {data && data.total > 0 ? (
+                  <Summary data={data} />
                 ) : (
                   <span />
                 )}
@@ -110,19 +130,21 @@ export function Search() {
                   That is on us, not your query. Try again in a moment; topics and courses still work.
                 </ErrorState>
               )}
-              {state.status === "ready" && state.data && (
+              {data && (
                 <Results
-                  data={state.data}
+                  data={data}
                   count={count}
+                  loadingMore={more.status === "loading"}
+                  moreFailed={more.status === "failed"}
                   filtered={Boolean(query.level || query.length !== "any" || query.time !== "any")}
-                  onMore={() => setShown({ key, count: count + PAGE * 3 })}
+                  onMore={showMore}
                   onClearFilters={() => change({ level: undefined, length: "any", time: "any" })}
                 />
               )}
             </>
           )}
         </div>
-        {state.status === "ready" && state.data && state.data.total > 0 && <Sidebar data={state.data} />}
+        {data && data.total > 0 && <Sidebar data={data} />}
       </div>
     </main>
   );
@@ -231,12 +253,14 @@ function SortRow({ query, onChange }: { query: SearchQuery; onChange: (next: Par
 interface ResultsProps {
   data: SearchResponse;
   count: number;
+  loadingMore: boolean;
+  moreFailed: boolean;
   filtered: boolean;
   onMore: () => void;
   onClearFilters: () => void;
 }
 
-function Results({ data, count, filtered, onMore, onClearFilters }: ResultsProps) {
+function Results({ data, count, loadingMore, moreFailed, filtered, onMore, onClearFilters }: ResultsProps) {
   if (data.total === 0) {
     return (
       <EmptyState
@@ -252,8 +276,8 @@ function Results({ data, count, filtered, onMore, onClearFilters }: ResultsProps
       >
         {!filtered && (
           <>
-            <p>Nothing in the streams matches it yet. These are close:</p>
-            <Suggestions items={data.suggestions} topic={data.topic} />
+            <p>Nothing in the streams matches it yet.{hasSuggestions(data) && " These are close:"}</p>
+            {hasSuggestions(data) && <Suggestions items={data.suggestions} topic={data.topic} />}
           </>
         )}
       </EmptyState>
@@ -285,10 +309,21 @@ function Results({ data, count, filtered, onMore, onClearFilters }: ResultsProps
           </li>
         ))}
       </ol>
-      {more > 0 && (
+      {(more > 0 || data.nextOffset !== null) && (
         <div className={styles.more}>
-          <Button variant="outline" onClick={onMore}>
-            Show {Math.min(more, PAGE * 3)} more {Math.min(more, PAGE * 3) === 1 ? "section" : "sections"}
+          {moreFailed && (
+            <p className="t-small c-2" role="alert">
+              The next results did not load.
+            </p>
+          )}
+          <Button variant="outline" onClick={onMore} disabled={loadingMore} aria-busy={loadingMore}>
+            {loadingMore
+              ? "Loading more sections…"
+              : moreFailed
+                ? "Try again"
+                : more > 0
+                  ? `Show ${Math.min(more, PAGE * 3)} more ${Math.min(more, PAGE * 3) === 1 ? "section" : "sections"}`
+                  : "Show more sections"}
           </Button>
         </div>
       )}
@@ -299,11 +334,44 @@ function Results({ data, count, filtered, onMore, onClearFilters }: ResultsProps
 function Summary({ data }: { data: SearchResponse }) {
   return (
     <p className={styles.summary} aria-live="polite">
-      <b>{data.total}</b> {data.total === 1 ? "section" : "sections"} from <b>{data.streamCount}</b>{" "}
+      <b>
+        {data.total}
+        {data.nextOffset !== null && "+"}
+      </b>{" "}
+      {data.total === 1 && data.nextOffset === null ? "section" : "sections"} from <b>{data.streamCount}</b>{" "}
       {data.streamCount === 1 ? "stream" : "streams"}
       <span className={styles.wide}> · {formatLength(data.totalSeconds)} of material</span>
     </p>
   );
+}
+
+function hasSuggestions(data: SearchResponse): boolean {
+  return data.suggestions.length > 0 || Boolean(data.topic?.category);
+}
+
+interface Later {
+  key: string;
+  hits: SearchHit[];
+  /** Where the page after these starts; undefined until a later page is read. */
+  nextOffset: number | null | undefined;
+  status: "idle" | "loading" | "failed";
+}
+
+const NO_LATER: Later = { key: "", hits: [], nextOffset: undefined, status: "idle" };
+
+/** The first answer with the later pages' matches after it, once each. */
+function withLater(query: SearchQuery, first: SearchResponse, later: Later): SearchResponse {
+  if (later.hits.length === 0 && later.nextOffset === undefined) return first;
+  const seen = new Set(first.hits.map((h) => h.section.id));
+  const added = later.hits.filter((h) => !seen.has(h.section.id) && seen.add(h.section.id));
+  const nextOffset = later.nextOffset === undefined ? first.nextOffset : later.nextOffset;
+  return {
+    ...searchResponse(query, [...first.hits, ...added], nextOffset),
+    topic: first.topic,
+    course: first.course,
+    related: first.related,
+    suggestions: first.suggestions,
+  };
 }
 
 function Suggestions({ items, topic }: { items: string[]; topic?: SearchResponse["topic"] }) {
@@ -347,7 +415,7 @@ function Sidebar({ data }: { data: SearchResponse }) {
         </section>
       )}
       {data.course && (
-        <Link href={courseHref(data.course.slug)} className={`${styles.card} ${styles.course}`}>
+        <MaybeLink href={courseHref(data.course.slug)} className={`${styles.card} ${styles.course}`}>
           <VideoThumb youtubeId={data.course.coverVideoId} src={data.course.coverUrl} className={styles.courseCover} />
           <span className={styles.courseBody}>
             <span className={`${styles.eyebrow} t-eyebrow`}>Course</span>
@@ -357,7 +425,7 @@ function Sidebar({ data }: { data: SearchResponse }) {
               {data.course.durationSeconds !== null && ` · ${formatLength(data.course.durationSeconds)}`}
             </span>
           </span>
-        </Link>
+        </MaybeLink>
       )}
       {data.related.length > 0 && (
         <section className={styles.card}>

@@ -5,7 +5,7 @@
  * pages never know which one they read.
  */
 import { createApiClient, type CallApi } from "@asklog-lms/contracts";
-import { toCategories, toCourse, toSearch, toStream, toTopic, toVideo } from "./catalog";
+import { refineHits, searchResponse, toCategories, toCourse, toStream, toTopic, toVideo } from "./catalog";
 import type {
   WireCoursesOutput,
   WireSearchOutput,
@@ -23,6 +23,7 @@ import type {
   CourseSummary,
   Overview,
   SearchQuery,
+  SearchHit,
   SearchResponse,
   Stream,
   StreamDetail,
@@ -41,7 +42,8 @@ export interface Api {
   courses(): Promise<CourseSummary[]>;
   streams(options: { limit: number }): Promise<Stream[]>;
   stream(id: string): Promise<StreamDetail | null>;
-  search(query: SearchQuery): Promise<SearchResponse>;
+  /** Matches for the query, from `offset` in the ranked list (the previous answer's `nextOffset`). */
+  search(query: SearchQuery, offset?: number): Promise<SearchResponse>;
   /** The signed-in learner, or null when signed out. */
   viewer(): Promise<Viewer | null>;
   /** The signed-in learner's courses, most recent first. */
@@ -50,8 +52,12 @@ export interface Api {
   watched(): Promise<string[]>;
 }
 
-/** The most rows one catalog call returns (PAGE_SIZE_MAX in the catalog contract). */
+/** The most rows one catalog call returns, and the deepest offset (PAGE_SIZE_MAX, PAGE_OFFSET_MAX in the catalog contract). */
 const PAGE_SIZE_MAX = 50;
+const PAGE_OFFSET_MAX = 1000;
+/** Enough matches for a screenful, and the most catalog pages one search reads for them. */
+const SEARCH_BATCH = 20;
+const SEARCH_PAGES = 4;
 
 export const API_URL = SITE_API_URL.replace(/\/$/, "");
 
@@ -130,15 +136,29 @@ const rpcApi: Api = {
     const out = await maybe<WireVideoOutput>("catalog/video", { id });
     return out && toStream(out);
   },
-  search: async (query) =>
-    toSearch(
-      query,
-      await call<WireSearchOutput>("catalog/search", {
+  search: async (query, from = 0) => {
+    // Length and date filter after the api ranks, so a page may hold few
+    // matches: read on until there are enough to show, or nothing is left.
+    const found: SearchHit[] = [];
+    let offset = from;
+    let more = true;
+    for (let pages = 0; more && found.length < SEARCH_BATCH && pages < SEARCH_PAGES; pages++) {
+      if (offset > PAGE_OFFSET_MAX) {
+        more = false;
+        break;
+      }
+      const out = await call<WireSearchOutput>("catalog/search", {
         query: query.q,
         ...(query.level && { level: query.level }),
         limit: PAGE_SIZE_MAX,
-      }),
-    ),
+        offset,
+      });
+      found.push(...refineHits(query, out));
+      offset += out.results.length;
+      more = out.page.hasMore && out.results.length > 0;
+    }
+    return searchResponse(query, found, more ? offset : null);
+  },
   viewer: () => mine<Viewer | null>("account/me", null),
   // One course's progress is progress/course; the list across courses is not offered yet.
   progress: () => mine<CourseProgress[]>("progress/courses", []),

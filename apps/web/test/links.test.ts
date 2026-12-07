@@ -11,7 +11,8 @@ describe("links", () => {
 
   it("puts a record's id in the query string", () => {
     expect(topicHref("next.js & co")).toBe("/topic?slug=next.js%20%26%20co");
-    expect(courseHref("postgres-in-production")).toBe("/course?slug=postgres-in-production");
+    // No course page in this build yet: courses show without a link.
+    expect(courseHref("postgres-in-production")).toBeNull();
     expect(sectionHref("oct23-serverless")).toBe("/learn?section=oct23-serverless");
     expect(sectionHref("oct23-serverless", 8148.7)).toBe("/learn?section=oct23-serverless&t=8148");
   });

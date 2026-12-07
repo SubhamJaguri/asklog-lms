@@ -32,3 +32,18 @@ export function SmartLink({
 export function isExternal(href: string): boolean {
   return /^https?:/.test(href);
 }
+
+/** A SmartLink, or the same content unlinked while its page does not exist (`href` null). */
+export function MaybeLink({
+  href,
+  children,
+  className,
+  ...rest
+}: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & { href: string | null; children: ReactNode }) {
+  if (href === null) return <span className={className}>{children}</span>;
+  return (
+    <SmartLink href={href} className={className} {...rest}>
+      {children}
+    </SmartLink>
+  );
+}

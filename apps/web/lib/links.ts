@@ -17,7 +17,15 @@ export const topicHref = (slug: string) => `/topic?slug=${encodeURIComponent(slu
 
 export const categoryHref = (slug: string) => `/topics#${encodeURIComponent(slug)}`;
 
-export const courseHref = (slug: string) => `/course?slug=${encodeURIComponent(slug)}`;
+/**
+ * Whether this build has the course page (/course, from the player task's
+ * pull request). Until it does, courses show without a link.
+ */
+export const COURSE_PAGE = false;
+
+export function courseHref(slug: string): string | null {
+  return COURSE_PAGE ? `/course?slug=${encodeURIComponent(slug)}` : null;
+}
 
 /** The section player, from the section's start or from a moment inside it. */
 export function sectionHref(id: string, at?: number): string {
@@ -36,3 +44,11 @@ export function playHref(section: { startSeconds: number; video: { externalId: s
 /** A lesson in a course's player. */
 export const lessonHref = (slug: string, lessonId: string) =>
   `/learn?course=${encodeURIComponent(slug)}&lesson=${encodeURIComponent(lessonId)}`;
+
+/**
+ * Where "Resume lesson" goes: the lesson in the player once this build has
+ * the course page, until then the lesson's moment on YouTube.
+ */
+export function resumeHref(slug: string, next: { id: string; videoId: string; startSeconds?: number }): string {
+  return COURSE_PAGE ? lessonHref(slug, next.id) : youtubeUrl(next.videoId, next.startSeconds);
+}

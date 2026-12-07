@@ -17,7 +17,7 @@ import { VideoThumb } from "@/components/ui/VideoThumb";
 import { Button } from "@/components/ui/Button";
 import { api } from "@/lib/api";
 import { categoryHref, courseHref, playHref, topicHref } from "@/lib/links";
-import { SmartLink } from "@/components/ui/SmartLink";
+import { MaybeLink, SmartLink } from "@/components/ui/SmartLink";
 import type { CourseProgress, LadderStep, Level, Section, TopicDetail } from "@/lib/types";
 import { longVideo, newestFirst, sectionLength, sectionRange } from "@/lib/sections";
 import { useLoad } from "@/lib/useLoad";
@@ -194,7 +194,7 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
                     const p = progress.find((x) => x.slug === c.slug);
                     return (
                       <li key={c.slug}>
-                        <Link href={courseHref(c.slug)} className={styles.course}>
+                        <MaybeLink href={courseHref(c.slug)} className={styles.course}>
                           <VideoThumb youtubeId={c.coverVideoId} src={c.coverUrl} size="md" className={styles.courseThumb} />
                           <span className={styles.courseBody}>
                             <span className={styles.courseTitle}>{c.title}</span>
@@ -207,7 +207,7 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
                               </span>
                             )}
                           </span>
-                        </Link>
+                        </MaybeLink>
                       </li>
                     );
                   })}

@@ -32,6 +32,8 @@ describe("catalog answers for the pages", () => {
     expect(categories.map((c) => [c.slug, c.topics.map((t) => t.slug)])).toEqual([
       ["db", ["postgres"]],
       ["hosting", ["k3s"]],
+      // A public topic not filed under a category yet stays findable.
+      ["uncategorized", ["loose"]],
     ]);
   });
 

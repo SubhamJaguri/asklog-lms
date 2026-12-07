@@ -15,8 +15,8 @@ import { VideoThumb } from "@/components/ui/VideoThumb";
 import { api } from "@/lib/api";
 import { courseCard } from "@/lib/courses";
 import { popularSearches } from "@/lib/popular";
-import { categoryHref, courseHref, lessonHref, playHref, searchHref, topicHref } from "@/lib/links";
-import { SmartLink } from "@/components/ui/SmartLink";
+import { categoryHref, courseHref, playHref, resumeHref, searchHref, topicHref } from "@/lib/links";
+import { MaybeLink, SmartLink } from "@/components/ui/SmartLink";
 import type { Category, CourseProgress, CourseSummary, Overview, Stream, StreamDetail } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Home.module.css";
@@ -217,7 +217,7 @@ function Continue({ courses, progress }: { courses: CourseSummary[]; progress: C
       <p className={`${styles.eyebrow} t-eyebrow`}>Continue your course</p>
       <VideoThumb youtubeId={next.videoId} badge={range} className={styles.continueThumb} />
       <h2 className={`${styles.continueTitle} t-h3`}>
-        <Link href={courseHref(course.slug)}>{course.title}</Link>
+        <MaybeLink href={courseHref(course.slug)}>{course.title}</MaybeLink>
       </h2>
       <p className={`${styles.wide} t-small c-2`}>
         Module {moduleIndex + 1} · {next.module}
@@ -241,7 +241,7 @@ function Continue({ courses, progress }: { courses: CourseSummary[]; progress: C
             .join(" · ")}
         </p>
       </div>
-      <Button href={lessonHref(course.slug, next.id)} variant="amber" icon="play" block className={styles.resume}>
+      <Button href={resumeHref(course.slug, next)} variant="amber" icon="play" block className={styles.resume}>
         Resume lesson
       </Button>
     </div>
@@ -256,7 +256,7 @@ function FirstVisit({ course }: { course?: CourseSummary }) {
       <h2 className={`${styles.firstTitle} t-h3`}>New here? Pick a course, or just search.</h2>
       <p className="t-small c-2">Courses keep your place across streams. Search drops you on the exact minute. Both are free.</p>
       {course && (
-        <Link href={courseHref(course.slug)} className={styles.firstCourse}>
+        <MaybeLink href={courseHref(course.slug)} className={styles.firstCourse}>
           <VideoThumb youtubeId={course.coverVideoId} src={course.coverUrl} size="md" className={styles.firstThumb} />
           <span>
             <span className={styles.firstCourseTitle}>{course.title}</span>
@@ -265,7 +265,7 @@ function FirstVisit({ course }: { course?: CourseSummary }) {
               {course.durationSeconds !== null && ` · ${formatLength(course.durationSeconds)}`}
             </span>
           </span>
-        </Link>
+        </MaybeLink>
       )}
       <Link href="/courses" className={`${styles.allCourses} link`}>
         See all courses
