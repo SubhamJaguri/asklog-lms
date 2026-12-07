@@ -15,11 +15,11 @@ headers {
 }
 
 body:json {
-  { "videoId": "{{videoId}}", "resolution": "Replaced the lesson" }
+  { "videoId": "{{videoId}}", "flaggedAt": "{{flaggedAt}}", "resolution": "Replaced the lesson" }
 }
 
 tests {
-  // CONFLICT when the video has no open flag.
+  // CONFLICT when the video has no open flag, or flaggedAt is not the open one.
   // Without an admin's session cookie in the environment, every admin function asks for sign-in.
   test("resolves the flag", function () {
     expect(res.status).to.equal(200);
