@@ -1,0 +1,136 @@
+.field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border-radius: var(--r-md);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-3);
+}
+
+.input::-webkit-search-cancel-button,
+.input::-webkit-search-decoration {
+  appearance: none;
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--text);
+}
+
+/* ---- Hero: 64 px with a 2 px ink border ---- */
+
+.hero {
+  height: 68px;
+  padding: 0 10px 0 22px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.hero .input {
+  font-size: 20px;
+}
+
+.hero:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.submit {
+  height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* ---- Bar: 44 px ---- */
+
+.bar {
+  height: 46px;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+}
+
+.bar .icon {
+  color: var(--text-2);
+}
+
+.bar .input {
+  font-size: 16px;
+}
+
+.bar:focus-within,
+.active {
+  border: 2px solid var(--ink);
+  background: var(--surface);
+  padding: 0 9px 0 13px;
+}
+
+.bar:focus-within .icon,
+.active .icon {
+  color: var(--text);
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+}
+
+.clear:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+@media (max-width: 720px) {
+  .hero {
+    height: 56px;
+    padding: 0 16px;
+  }
+
+  .hero .input {
+    font-size: 17px;
+  }
+
+  .hero .submit {
+    display: none;
+  }
+}

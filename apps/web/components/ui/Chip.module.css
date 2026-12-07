@@ -1,0 +1,104 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: border-color 120ms ease;
+}
+
+.chip:hover {
+  border-color: var(--line-strong);
+}
+
+.sm {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.filter:hover {
+  border-color: var(--text-3);
+}
+
+.selected,
+.selected:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.selectWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  /* The 44 px target overhangs the 32 px chip, as .hit does elsewhere. */
+  margin-block: -6px;
+}
+
+/* The chip, drawn behind the select. */
+.selectWrap::before {
+  content: "";
+  position: absolute;
+  inset: 6px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  pointer-events: none;
+}
+
+.selectWrap:hover::before {
+  border-color: var(--text-3);
+}
+
+.selectWrap:has(.select:focus-visible)::before {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.select {
+  position: relative;
+  appearance: none;
+  height: 44px;
+  padding: 0 32px 0 12px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.select:focus-visible {
+  outline: none;
+}
+
+.select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.chevron {
+  position: absolute;
+  right: 11px;
+  pointer-events: none;
+  color: var(--text-2);
+}

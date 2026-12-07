@@ -1,0 +1,118 @@
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  height: 44px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    filter 120ms ease;
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.sm {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+/* A 36 px button still gets a 44 px target. */
+.sm::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+.lg {
+  height: 52px;
+  padding: 0 22px;
+  font-size: 17px;
+}
+
+.block {
+  display: flex;
+  width: 100%;
+}
+
+.amber {
+  background: var(--amber);
+  color: var(--on-amber);
+}
+
+.amber:hover {
+  filter: brightness(1.04) saturate(1.05);
+}
+
+.ink {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.ink:hover {
+  filter: brightness(1.25);
+}
+
+.outline {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.outline:hover {
+  border-color: var(--text-3);
+}
+
+.teal {
+  background: var(--teal);
+  color: var(--on-teal);
+}
+
+.teal:hover {
+  background: var(--teal-hover);
+}
+
+.soft {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.soft:hover {
+  border-color: var(--line-strong);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 500;
+  padding: 0 12px;
+}
+
+.ghost:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.time {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 1.0625em;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}

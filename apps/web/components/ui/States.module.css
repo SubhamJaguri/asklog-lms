@@ -1,0 +1,133 @@
+.panel {
+  padding: 28px 32px 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.title {
+  font-size: 22px;
+  line-height: 30px;
+}
+
+.body {
+  margin-top: 12px;
+  color: var(--text-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.note {
+  margin-top: 20px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+
+/* ---- Loading ---- */
+
+.loadingLabel {
+  font-size: 14.5px;
+  line-height: 20px;
+}
+
+.loadingBar {
+  position: relative;
+  height: 3px;
+  margin: 14px 0 18px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.loadingBar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 36%;
+  border-radius: inherit;
+  background: var(--amber);
+  animation: slide 1.3s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(280%);
+  }
+}
+
+.skeletonRow {
+  display: flex;
+  gap: 16px;
+  padding-block: 8px;
+}
+
+.skeletonThumb {
+  width: 128px;
+  height: 72px;
+  flex-shrink: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.skeletonLines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  padding-top: 2px;
+}
+
+.skeletonLines > span,
+.skeleton {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.skeletonLines > span:first-child {
+  height: 14px;
+}
+
+/* ---- Empty ---- */
+
+.emptyRibbon {
+  position: relative;
+  width: 160px;
+  height: 6px;
+  margin-bottom: 26px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.emptyRibbon > span {
+  position: absolute;
+  left: 44%;
+  top: -5px;
+  width: 2px;
+  height: 16px;
+  background: var(--text-3);
+}
+
+/* ---- Error ---- */
+
+.errorIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: var(--danger-soft);
+  color: var(--danger);
+}

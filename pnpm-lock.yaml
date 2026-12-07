@@ -64,6 +64,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@asklog-lms/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       next:
         specifier: ^16.4.6
         version: 16.5.0(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -108,6 +111,15 @@ importers:
       '@types/node':
         specifier: ^24.1.0
         version: 24.19.4
+      typescript:
+        specifier: ^5.9.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(@types/node@24.19.4)(jsdom@30.1.3)(tsx@4.23.15)
+
+  packages/design:
+    devDependencies:
       typescript:
         specifier: ^5.9.2
         version: 5.9.3
