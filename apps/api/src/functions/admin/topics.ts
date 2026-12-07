@@ -7,6 +7,7 @@
  */
 import type { AdminTopic, AdminTopicSection, AdminTopicsOutput, AdminTopicsQuery, ReviewStatus } from "@asklog-lms/contracts";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { nextPageReachable } from "../../catalog/read.js";
 import { ApiError } from "../../core/errors.js";
 import type { Db } from "../../db/client.js";
 import { violatesUnique } from "../../db/errors.js";
@@ -25,7 +26,7 @@ export async function listTopics(db: Db, { status, limit, offset }: AdminTopicsQ
     .limit(limit + 1)
     .offset(offset);
   const page = rows.slice(0, limit);
-  return { topics: await withSections(db, page), page: { limit, offset, hasMore: rows.length > limit } };
+  return { topics: await withSections(db, page), page: { limit, offset, hasMore: rows.length > limit && nextPageReachable({ limit, offset }) } };
 }
 
 export async function getTopic(db: Db, topicId: string): Promise<AdminTopic | undefined> {

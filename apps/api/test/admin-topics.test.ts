@@ -134,6 +134,16 @@ describe("admin/topics", () => {
     expect(first.output.page.hasMore).toBe(true);
   });
 
+  it("offers a next page only while its offset is one the caller may ask for", async () => {
+    // 1,003 topics: rows remain after offset 999 either way; the cap (1,000) decides.
+    await db()
+      .insert(topics)
+      .values(Array.from({ length: 1001 }, (_, i) => ({ slug: `t-${i}`, name: `T ${i}` })));
+    expect((await call("admin/topics", { limit: 1, offset: 999 })).output.page.hasMore).toBe(true);
+    expect((await call("admin/topics", { limit: 2, offset: 999 })).output.page.hasMore).toBe(false);
+    expect(await call("admin/topics", { limit: 1, offset: 1001 })).toMatchObject(refused("INVALID_INPUT"));
+  });
+
   it("refuses an unknown status", async () => {
     expect(await call("admin/topics", { status: "maybe" })).toMatchObject(refused("INVALID_INPUT"));
   });
