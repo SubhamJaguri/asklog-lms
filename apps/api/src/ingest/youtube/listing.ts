@@ -86,8 +86,13 @@ export function parsePage(html: string, tab: string): Page {
   const selected = tabs.map((t) => t.tabRenderer).find((t) => t?.selected);
   const path = selected?.endpoint?.commandMetadata?.webCommandMetadata?.url;
   if (typeof path !== "string") throw new Error(`YouTube channel page ${tab}: no tab is selected`);
-  // A channel without this tab shows another one instead; that is the only way a tab is missing.
-  if (!path.endsWith(`/${tab}`)) return { channelId, clientVersion, tab: null };
+  if (!path.endsWith(`/${tab}`)) {
+    // A channel without this tab shows another one instead. One that offers
+    // it but shows another is a page we do not understand.
+    const offered = tabs.some((t) => t.tabRenderer?.endpoint?.commandMetadata?.webCommandMetadata?.url?.endsWith(`/${tab}`));
+    if (offered) throw new Error(`YouTube channel page ${tab}: the channel offers the tab, but another one is shown`);
+    return { channelId, clientVersion, tab: null };
+  }
   // Selected but empty is a page we do not understand, not an empty listing.
   if (!selected?.content) throw new Error(`YouTube channel page ${tab}: the tab has no content`);
   return { channelId, clientVersion, tab: selected.content };

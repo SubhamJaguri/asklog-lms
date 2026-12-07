@@ -335,6 +335,24 @@ describe("loadStreamContent", () => {
     expect(await videoRow("aaaaaaaaac3")).toMatchObject({ availability: "unavailable", unavailableReason: "unlisted" });
   });
 
+  it("never merges two slugs that share a name", async () => {
+    await db().insert(topics).values({ slug: "same-a", name: "Same Name", status: "approved" });
+    const content = stream("aaaaaaaaac4");
+    content.sections = [{ ...content.sections[0]!, topics: ["same-b"] }];
+    const counts = emptyCounts();
+
+    await expect(
+      loadStreamContent(db(), content, counts, {
+        channel: CHANNEL,
+        check: "public",
+        catalog: { topics: { "same-b": { name: "same name", description: null } } },
+        now: NOW,
+      }),
+    ).rejects.toThrow("topic same-b: its name is taken by topic same-a");
+    // The file's transaction rolled back.
+    expect(await db().select().from(videos).where(eq(videos.externalId, "aaaaaaaaac4"))).toEqual([]);
+  });
+
   it("tags a topic once when the content names it in different cases", async () => {
     const content = stream("aaaaaaaaab6");
     content.sections = [{ ...content.sections[0]!, topics: ["Sample Topic", "sample topic", "SAMPLE TOPIC"] }];
@@ -485,6 +503,15 @@ describe("load-content", () => {
       { slug: "llm-apis", name: "LLM APIs", description: null },
       { slug: "plain-name", name: "Plain Name", description: null },
     ]);
+  });
+
+  it("refuses a catalog with two slugs of the same name", async () => {
+    await save(stream("bbbbbbbbbb3"));
+    await write("topics.json", { topics: { "ci-cd": { name: "Pipelines", description: null }, pipelines: "Same name, from the slug" } });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await main([folder, "--check"], deps)).toBe(1);
+    expect(String(error.mock.calls[0]?.[0])).toContain("topics.json: topics.pipelines: same name as topics.ci-cd");
   });
 
   it("refuses a topic slug missing from the catalog, inherited names included", async () => {

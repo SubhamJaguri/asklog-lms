@@ -30,7 +30,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TOPIC_SLUG, streamContentSchema, topicCatalogSchema, type StreamContent, type TopicCatalog } from "@asklog-lms/contracts";
-import { emptyCounts, loadStreamContent, type ContentChannel, type PlaybackCheck } from "../src/content/load.js";
+import { emptyCounts, loadStreamContent, nameFromSlug, type ContentChannel, type PlaybackCheck } from "../src/content/load.js";
 import { closeDb, db } from "../src/db/client.js";
 import { YouTubeFeed, type EmbedStatus } from "../src/ingest/youtube/feed.js";
 import { channelListing } from "../src/ingest/youtube/listing.js";
@@ -79,8 +79,17 @@ export async function main(argv: string[], deps: LoadContentDeps = {}): Promise<
     const parsed = await read(CATALOG_FILE);
     if (parsed !== undefined) {
       const result = topicCatalogSchema.safeParse(parsed);
-      if (result.success) catalog = result.data;
-      else issues(CATALOG_FILE, result.error);
+      if (result.success) {
+        catalog = result.data;
+        // Names are unique among topics, ignoring case.
+        const seen = new Map<string, string>();
+        for (const [slug, entry] of Object.entries(catalog.topics)) {
+          const name = (typeof entry === "string" ? nameFromSlug(slug) : entry.name).toLowerCase();
+          const first = seen.get(name);
+          if (first) problems.push(`${CATALOG_FILE}: topics.${slug}: same name as topics.${first}`);
+          else seen.set(name, slug);
+        }
+      } else issues(CATALOG_FILE, result.error);
     }
   }
   for (const name of names) {

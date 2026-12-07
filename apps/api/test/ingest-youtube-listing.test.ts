@@ -113,6 +113,14 @@ describe("an unrecognized listing is unknown, never empty", () => {
     await expect(channelListing(CHANNEL, { fetch: serving({ streams: none }).fetch })).rejects.toThrow("streams: no tab is selected");
   });
 
+  it("refuses a page that offers the tab but shows another", async () => {
+    // The Live tab is listed, but Featured comes back selected.
+    const html = page("featured", []).replace('"tabs":[', '"tabs":[{"tabRenderer":{"selected":false,"endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/@test/streams"}}}}},');
+    const { fetch } = serving({ streams: html });
+
+    await expect(channelListing(CHANNEL, { fetch })).rejects.toThrow("streams: the channel offers the tab, but another one is shown");
+  });
+
   it("refuses an item of an unknown kind", async () => {
     const { fetch } = serving({ streams: page("streams", [lockup("live0000001"), { richItemRenderer: { content: { shortsLockupViewModel: {} } } }]) });
 

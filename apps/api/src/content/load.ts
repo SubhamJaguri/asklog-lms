@@ -328,24 +328,30 @@ async function videoSections(
 /**
  * The ids of these topics, adding or approving them; a topic the streamer
  * rejected is left out. A slug is authoritative: the topic with that slug
- * is the one, and when it is rejected nothing else stands in for it. Only
- * without such a topic is one of the same name (ignoring case) used, as
- * names are unique among live topics.
+ * is the one, and when it is rejected nothing else stands in for it. A new
+ * slug whose name another live topic already has is refused (names are
+ * unique among live topics), never merged into it. A topic named by name
+ * matches by name, ignoring case.
  */
 async function topicsNamed(tx: Tx, refs: TopicRef[], counts: LoadCounts, now: Date): Promise<string[]> {
   const ids = new Set<string>();
-  // Names differing only in case are one topic.
-  for (const ref of new Map(refs.map((ref) => [ref.name.toLowerCase(), ref])).values()) {
+  // One topic per slug, and per name ignoring case for topics named by name.
+  const unique = new Map(refs.map((ref) => [ref.bySlug ? `slug:${ref.slug}` : `name:${ref.name.toLowerCase()}`, ref]));
+  for (const ref of unique.values()) {
     const bySlug = ref.bySlug
       ? await tx.select({ id: topics.id, status: topics.status }).from(topics).where(eq(topics.slug, ref.slug))
       : [];
-    const matches =
+    const byName =
       bySlug.length > 0
-        ? bySlug
+        ? []
         : await tx
-            .select({ id: topics.id, status: topics.status })
+            .select({ id: topics.id, slug: topics.slug, status: topics.status })
             .from(topics)
             .where(sql`lower(${topics.name}) = lower(${ref.name})`);
+    // A slug is never merged into a topic with another slug that shares its name.
+    const namesake = ref.bySlug && byName.find((topic) => topic.status !== "rejected");
+    if (namesake) throw new Error(`topic ${ref.slug}: its name is taken by topic ${namesake.slug}`);
+    const matches = bySlug.length > 0 ? bySlug : byName;
     const live = matches.find((topic) => topic.status !== "rejected");
     if (live) {
       if (live.status === "proposed") {
