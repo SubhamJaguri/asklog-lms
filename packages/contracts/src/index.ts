@@ -1,4 +1,5 @@
 export * from "./admin.js";
+export * from "./admin-courses.js";
 export * from "./catalog.js";
 export * from "./catalog-api.js";
 export * from "./envelope.js";
