@@ -1,3 +1,4 @@
+export * from "./admin-videos.js";
 export * from "./catalog.js";
 export * from "./catalog-api.js";
 export * from "./envelope.js";
