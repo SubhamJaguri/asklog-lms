@@ -306,6 +306,12 @@ describe("catalog/section", () => {
     const argo = await ok<SectionOutput>("section", { id: await sectionId("Argo CD sync: pulling the deploy branch") });
     expect(argo.previous?.title).toBe("Installing k3s on an arm64 server");
     expect(argo.next).toBeNull();
+
+    // A uuid in capitals is the same section, answered with the catalog's own id.
+    const id = await sectionId("Argo CD sync: pulling the deploy branch");
+    const upper = await ok<SectionOutput>("section", { id: id.toUpperCase() });
+    expect(upper.section.id).toBe(id);
+    expect(upper.previous?.title).toBe("Installing k3s on an arm64 server");
   });
 
   it("leaves out sections not approved, as the section itself and as a neighbour", async () => {

@@ -31,7 +31,7 @@ import type {
   videosInputSchema,
 } from "@asklog-lms/contracts";
 import { PAGE_OFFSET_MAX } from "@asklog-lms/contracts";
-import { and, asc, count, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import { ApiError } from "../core/errors.js";
 import { db, type Db } from "../db/client.js";
@@ -520,20 +520,27 @@ export async function getVideo(input: { id: string }): Promise<VideoOutput> {
  * as if it did not exist.
  */
 export async function getSection(input: { id: string }): Promise<SectionOutput> {
-  const [found] = await db()
-    .select({ videoId: sections.videoId })
-    .from(sections)
-    .innerJoin(videos, eq(videos.id, sections.videoId))
-    .where(and(eq(sections.id, input.id), sectionVisible));
-  if (!found) throw new ApiError("No such section.", "NOT_FOUND");
-  const rows = await visibleSections()
-    .where(and(eq(sections.videoId, found.videoId), sectionVisible))
-    .orderBy(asc(sections.startSeconds), asc(sections.id));
-  const index = rows.findIndex((r) => r.section.id === input.id);
-  // Topics for the section and its neighbours only.
-  const around = await withTopics(rows.slice(Math.max(0, index - 1), index + 2));
-  const at = index === 0 ? 0 : 1;
-  return { section: around[at]!, previous: around[at - 1] ?? null, next: around[at + 1] ?? null };
+  const [anchor] = await visibleSections().where(and(eq(sections.id, input.id), sectionVisible));
+  if (!anchor) throw new ApiError("No such section.", "NOT_FOUND");
+  // The visible sections just before and after it: one row each way on the
+  // (video_id, start_seconds) index, where a start is unique within a video.
+  const sameVideo = and(eq(sections.videoId, anchor.video.id), sectionVisible);
+  const [before, after] = await Promise.all([
+    visibleSections()
+      .where(and(sameVideo, lt(sections.startSeconds, anchor.section.startSeconds)))
+      .orderBy(desc(sections.startSeconds))
+      .limit(1),
+    visibleSections()
+      .where(and(sameVideo, gt(sections.startSeconds, anchor.section.startSeconds)))
+      .orderBy(asc(sections.startSeconds))
+      .limit(1),
+  ]);
+  const [section, ...around] = await withTopics([anchor, ...before, ...after]);
+  return {
+    section: section!,
+    previous: before.length ? around[0]! : null,
+    next: after.length ? around.at(-1)! : null,
+  };
 }
 
 // catalog/stats and catalog/videos -------------------------------------------
