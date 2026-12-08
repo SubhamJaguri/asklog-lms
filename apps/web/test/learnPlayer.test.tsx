@@ -254,20 +254,26 @@ describe("Learn, a course lesson", () => {
     expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("7 / 13 done");
   });
 
-  it("sends nothing more once the learner signs out", async () => {
+  it("stays on the lesson when an Undo is still saving as it ends", async () => {
     session.current = learnerA;
-    const first = later<void>();
-    vi.spyOn(api, "saveLessonPosition").mockReturnValueOnce(first.promise);
-    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(true);
-    const page = await open(lesson6);
-    act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
-    await act(async () => undefined);
-    act(() => screen.getByRole("button", { name: "Mark done" }).click());
+    const undo = later<boolean>();
+    vi.spyOn(api, "markLesson").mockReturnValue(undo.promise);
+    // Lesson 5 is done for the sample learner.
+    await open("/learn?course=postgres-in-production&lesson=lesson-5");
+    act(() => screen.getByRole("button", { name: /Done · undo/ }).click());
+    act(() => FakePlayer.last().emit(STATE.PAUSED, 99_999));
 
-    session.current = { status: "signed-out" };
-    await act(async () => page.rerender(<Learn />));
-    await act(async () => first.settle());
-    expect(mark).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      await act(async () => undo.settle(false));
+      act(() => vi.advanceTimersByTime(5000));
+      expect(router.push).not.toHaveBeenCalled();
+      // The next lesson is still offered, but nothing counts down to it.
+      expect(screen.queryByText(/Play next in/)).toBeNull();
+      expect(screen.getByRole("button", { name: "Mark done" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows done as the api stored it, and goes on only when it is what was asked", async () => {

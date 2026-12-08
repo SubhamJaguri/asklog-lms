@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { progressWriter, progressWriterFor, retireProgressWriter } from "@/lib/progressWriter";
 
 /** An api whose requests the test answers one by one. */
@@ -185,4 +185,58 @@ describe("progressWriterFor", () => {
     writers.retireProgressWriter();
     vi.unstubAllGlobals();
   });
+
+  describe("following the shared session", () => {
+    /** The live build's writer and sign-in client, with the session answered by the test. */
+    async function live() {
+      vi.stubEnv("NEXT_PUBLIC_SAMPLE_DATA", "0");
+      // The session fetch the subscription starts never answers: the test sets the state.
+      vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
+      vi.resetModules();
+      const auth = await import("@/lib/auth");
+      const writers = await import("@/lib/progressWriter");
+      const atom = auth.authClient.$store.atoms.session!;
+      const answer = (data: unknown, error: unknown = null) => atom.set({ ...atom.get(), data, error, isPending: false });
+      return { writers, answer };
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    for (const [change, state] of [
+      ["signs out", null],
+      ["is replaced by another learner", { user: { id: "b" }, session: {} }],
+    ] as const) {
+      it(`retires the writer when the session ${change}, on any page`, async () => {
+        const { writers, answer } = await live();
+        const { api, calls } = slowApi();
+        answer({ user: { id: "a" }, session: {} });
+        const writer = writers.progressWriterFor("a", api);
+        void writer.position("lesson-1", 10);
+        const queued = writer.mark("lesson-1", true);
+        await flush();
+        answer(state);
+        calls[0]!.settle();
+        expect(await queued).toBeNull();
+        expect(calls).toHaveLength(1);
+        writers.retireProgressWriter();
+      });
+    }
+
+    it("keeps the writer when the session could not be asked", async () => {
+      const { writers, answer } = await live();
+      const { api, calls } = slowApi();
+      answer({ user: { id: "a" }, session: {} });
+      const writer = writers.progressWriterFor("a", api);
+      answer(null, { status: 503 });
+      const marked = writer.mark("lesson-1", true);
+      await flush();
+      calls[0]!.settle();
+      expect(await marked).toBe(true);
+      writers.retireProgressWriter();
+    });
+  });
 });
+

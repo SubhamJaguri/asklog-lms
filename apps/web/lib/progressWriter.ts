@@ -7,6 +7,8 @@
 // a retired writer sends nothing more.
 
 import { api, type Api } from "./api";
+import { authClient } from "./auth";
+import { SAMPLE_DATA } from "./site";
 
 export interface ProgressWriter {
   /**
@@ -83,6 +85,7 @@ let current: { learner: string; writer: ProgressWriter } | undefined;
  * the new session.
  */
 export function progressWriterFor(learner: string, target: Pick<Api, "saveLessonPosition" | "markLesson"> = api): ProgressWriter {
+  followSession();
   if (current?.learner !== learner) {
     current?.writer.close();
     current = { learner, writer: progressWriter(target) };
@@ -95,3 +98,32 @@ export function retireProgressWriter(): void {
   current?.writer.close();
   current = undefined;
 }
+
+/** The shared session as sign-in's client keeps it, for every page. */
+interface SessionState {
+  data: { user: { id: string } } | null;
+  error: { status?: number } | null;
+  isPending: boolean;
+}
+
+let following = false;
+
+/**
+ * Follows the shared session from the first writer on, whichever page is
+ * open: when it answers signed out, or signed in as someone else, the writer
+ * is retired and nothing it still holds is sent. A session that could not be
+ * asked (offline, sign-in down) leaves it as it is. The sample build has no
+ * sign-in to follow.
+ */
+function followSession(): void {
+  if (following || SAMPLE_DATA || typeof window === "undefined") return;
+  const session = authClient.$store.atoms.session;
+  if (!session) return;
+  following = true;
+  session.subscribe((state: SessionState) => {
+    if (!current || state.isPending) return;
+    if (state.error && state.error.status !== 401) return;
+    if ((state.data?.user.id ?? null) !== current.learner) retireProgressWriter();
+  });
+}
+

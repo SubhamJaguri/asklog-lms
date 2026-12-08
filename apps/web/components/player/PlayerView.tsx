@@ -196,17 +196,32 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
   };
 
   /** Marks the lesson done or not; true once the api has it. */
+  // The latest Mark done or Undo still saving, and what it asked for.
+  const pendingMark = useRef<{ done: boolean; saved: Promise<boolean> } | null>(null);
+
   const mark = async (value: boolean): Promise<boolean> => {
     if (!onDone) return false;
     setMarking({ done: value, status: "saving" });
-    const ok = await onDone(lesson.id, value);
+    const entry = { done: value, saved: onDone(lesson.id, value) };
+    pendingMark.current = entry;
+    const ok = await entry.saved;
+    if (pendingMark.current === entry) pendingMark.current = null;
     setMarking(ok ? undefined : { done: value, status: "failed" });
     return ok;
   };
 
-  /** Reaching the end counts as done; the next one plays only once that is saved, unless the learner stays. */
+  /**
+   * Reaching the end counts as done; the next one plays only once that is
+   * saved, unless the learner stays. A Mark done or Undo still saving decides
+   * first: after an Undo the learner stays on the lesson.
+   */
   const finish = async () => {
-    if (course && !done && !(await mark(true))) return;
+    const pending = pendingMark.current;
+    if (pending) {
+      if (!(await pending.saved) || !pending.done) return;
+    } else if (course && !done && !(await mark(true))) {
+      return;
+    }
     if (next && !staying.current) setCountdown(COUNTDOWN);
   };
 
