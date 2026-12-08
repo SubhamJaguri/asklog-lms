@@ -24,6 +24,8 @@ tests {
       if (neighbour === null) continue;
       expect(neighbour.video.id).to.equal(section.video.id);
     }
+    const transcript = res.body.output.transcript;
+    expect(transcript === null || typeof transcript === "string").to.equal(true);
     if (previous) expect(previous.startSeconds).to.be.at.most(section.startSeconds);
     if (next) expect(next.startSeconds).to.be.at.least(section.startSeconds);
   });

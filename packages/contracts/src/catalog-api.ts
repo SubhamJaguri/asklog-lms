@@ -249,6 +249,8 @@ export const sectionOutputSchema = z.object({
   /** The visible sections just before and after it in its video, by start; null at either end. */
   previous: sectionSummarySchema.nullable(),
   next: sectionSummarySchema.nullable(),
+  /** The section's transcript as plain text, without times; null when it has none. */
+  transcript: z.string().nullable(),
 });
 export type SectionOutput = z.infer<typeof sectionOutputSchema>;
 

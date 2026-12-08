@@ -531,7 +531,11 @@ export async function getSection(
   // a visible section with its neighbours already gone.
   return db().transaction(
     async (tx) => {
-      const [anchor] = await visibleSections(tx).where(and(eq(sections.id, input.id), sectionVisible));
+      const [anchor] = await tx
+        .select({ section: sectionColumns, video: videoColumns, transcript: sections.transcriptText })
+        .from(sections)
+        .innerJoin(videos, eq(videos.id, sections.videoId))
+        .where(and(eq(sections.id, input.id), sectionVisible));
       if (!anchor) throw new ApiError("No such section.", "NOT_FOUND");
       await between?.();
       // The visible sections just before and after it: one row each way on the
@@ -550,6 +554,7 @@ export async function getSection(
         section: section!,
         previous: before.length ? around[0]! : null,
         next: after.length ? around.at(-1)! : null,
+        transcript: anchor.transcript?.trim() || null,
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
