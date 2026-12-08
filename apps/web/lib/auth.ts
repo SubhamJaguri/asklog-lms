@@ -1,4 +1,4 @@
-import { AUTH_METHODS_PATH, signInMethodsSchema, type SignInMethods } from "@asklog-lms/contracts";
+import { AUTH_ERRORS, AUTH_METHODS_PATH, signInMethodsSchema, type SignInMethods } from "@asklog-lms/contracts";
 import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { API_URL } from "./site";
@@ -78,10 +78,23 @@ export const SIGN_IN_METHODS_DEADLINE_MS = 3000;
 /** What the api said about the ways of signing in. */
 export type SignInMethodsAnswer =
   | { status: "known"; methods: SignInMethods }
-  /** It answered without saying (an api from before /auth/methods): every way is offered. */
+  /** An api from before /auth/methods with sign-in on: every way is offered. */
   | { status: "unknown" }
-  /** No answer within the deadline, or no connection at all. */
+  /** No answer within the deadline, no connection, or an error worth trying again. */
   | { status: "unreachable" };
+
+const EVERY_WAY_OFF: SignInMethods = { github: false, google: false, email: false };
+
+/** What an api from before /auth/methods answers: better-auth's 404 with sign-in on, the 503 with it off. */
+async function legacyAnswer(response: Response): Promise<SignInMethodsAnswer> {
+  if (response.status === 404) return { status: "unknown" };
+  if (response.status === 503) {
+    const body: unknown = await response.json().catch(() => null);
+    const off = typeof body === "object" && body !== null && "error" in body;
+    if (off && body.error === AUTH_ERRORS.signInUnavailable) return { status: "known", methods: EVERY_WAY_OFF };
+  }
+  return { status: "unreachable" };
+}
 
 /** Which ways of signing in the api has on, asked with a deadline so a stalled answer cannot hold the page. */
 export async function signInMethods(): Promise<SignInMethodsAnswer> {
@@ -89,9 +102,9 @@ export async function signInMethods(): Promise<SignInMethodsAnswer> {
   const deadline = setTimeout(() => abort.abort(), SIGN_IN_METHODS_DEADLINE_MS);
   try {
     const response = await fetch(API_ROOT + AUTH_METHODS_PATH, { credentials: "omit", signal: abort.signal });
-    if (!response.ok) return { status: "unknown" };
+    if (!response.ok) return await legacyAnswer(response);
     const methods = signInMethodsSchema.safeParse(await response.json());
-    return methods.success ? { status: "known", methods: methods.data } : { status: "unknown" };
+    return methods.success ? { status: "known", methods: methods.data } : { status: "unreachable" };
   } catch {
     return { status: "unreachable" };
   } finally {

@@ -79,11 +79,23 @@ describe("signInMethods", () => {
     );
   });
 
-  it("is unknown when the api answers without saying", async () => {
+  it("reads what an api from before /auth/methods answers", async () => {
+    answering(() => Response.json({ message: "Not found" }, { status: 404 }));
+    expect(await signInMethods()).toEqual({ status: "unknown" });
     answering(() => Response.json({ error: "sign_in_unavailable" }, { status: 503 }));
-    expect(await signInMethods()).toEqual({ status: "unknown" });
+    expect(await signInMethods()).toEqual({
+      status: "known",
+      methods: { github: false, google: false, email: false },
+    });
+  });
+
+  it("is unreachable when the api fails in a way worth trying again", async () => {
+    answering(() => new Response("Bad Gateway", { status: 502 }));
+    expect(await signInMethods()).toEqual({ status: "unreachable" });
+    answering(() => new Response("Service Unavailable", { status: 503 }));
+    expect(await signInMethods()).toEqual({ status: "unreachable" });
     answering(() => Response.json({ github: "yes" }));
-    expect(await signInMethods()).toEqual({ status: "unknown" });
+    expect(await signInMethods()).toEqual({ status: "unreachable" });
   });
 
   it("is unreachable without a connection", async () => {

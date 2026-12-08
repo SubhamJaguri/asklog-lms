@@ -119,6 +119,15 @@ describe("SignIn", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("button", { name: "Continue with GitHub" });
     expect(methods).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sign in to asklog learn" }));
     expect(screen.queryByRole("heading", { name: "Can't reach sign-in right now" })).toBeNull();
+  });
+
+  it("keeps focus on the panel when trying again fails again", async () => {
+    methods.mockResolvedValue({ status: "unreachable" });
+    render(<SignIn />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: "Try again" });
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Can't reach sign-in right now" }));
   });
 });

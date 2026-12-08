@@ -110,7 +110,10 @@
   line-height: 38px;
 }
 
-/* "Check your email" takes focus so the next Tab starts from it; it is not a control. */
+/*
+ * "Check your email", and the panel's heading after Try again, take focus so
+ * the next Tab starts from them; they are not controls.
+ */
 .title:focus {
   outline: none;
 }

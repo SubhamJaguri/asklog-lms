@@ -76,12 +76,23 @@ export function SignIn() {
   const [methods, setMethods] = useState<SignInMethods | null>();
   const [asking, setAsking] = useState(true);
   const askedFor = useRef(0);
+  // After Try again the button goes away, so focus moves to the heading of what replaced it.
+  const panelHeading = useRef<HTMLHeadingElement>(null);
+  const retried = useRef(false);
+  // Counts answers, so focus moves even when trying again ends where it started.
+  const [answers, setAnswers] = useState(0);
+  useEffect(() => {
+    if (!retried.current) return;
+    retried.current = false;
+    panelHeading.current?.focus();
+  }, [answers]);
   const askForMethods = useCallback(async () => {
     const ask = ++askedFor.current;
     setAsking(true);
     const answer = await signInMethods();
     if (ask !== askedFor.current) return;
     setAsking(false);
+    setAnswers((n) => n + 1);
     setMethods(answer.status === "known" ? answer.methods : answer.status === "unknown" ? EVERY_METHOD : null);
   }, []);
   useEffect(() => {
@@ -211,17 +222,29 @@ export function SignIn() {
             </div>
           ) : methods === null ? (
             <>
-              <h2 className={`t-h2 ${styles.title}`}>Can&apos;t reach sign-in right now</h2>
+              <h2 ref={panelHeading} tabIndex={-1} className={`t-h2 ${styles.title}`}>
+                Can&apos;t reach sign-in right now
+              </h2>
               <p className={styles.intro}>
                 Search and every section are open without an account. Check your connection, then try again.
               </p>
-              <Button variant="ink" block disabled={asking} onClick={() => void askForMethods()}>
+              <Button
+                variant="ink"
+                block
+                disabled={asking}
+                onClick={() => {
+                  retried.current = true;
+                  void askForMethods();
+                }}
+              >
                 {asking ? "Trying again…" : "Try again"}
               </Button>
             </>
           ) : closed ? (
             <>
-              <h2 className={`t-h2 ${styles.title}`}>Sign-in is not open yet</h2>
+              <h2 ref={panelHeading} tabIndex={-1} className={`t-h2 ${styles.title}`}>
+                Sign-in is not open yet
+              </h2>
               <p className={styles.intro}>
                 Search and every section are open without an account. Signing in will save course progress once it
                 opens.
@@ -232,7 +255,9 @@ export function SignIn() {
             </>
           ) : (
             <>
-              <h2 className={`t-h2 ${styles.title}`}>{copy.title}</h2>
+              <h2 ref={panelHeading} tabIndex={-1} className={`t-h2 ${styles.title}`}>
+                {copy.title}
+              </h2>
               <p className={styles.intro}>
                 Free. Search and every section stay open without an account; signing in only saves course
                 progress. {copy.back}
