@@ -71,6 +71,10 @@ export type SignInIntent = "start-course" | "mark-done";
 
 /** Signs out; false when the api could not be reached or refused, so the session may still be live. */
 export async function signOut(): Promise<boolean> {
+  // Progress queued for this learner is never sent once they sign out, from any page.
+  // (Loaded on demand: the writer reads the api, which reads this module.)
+  const { retireProgressWriter } = await import("./progressWriter");
+  retireProgressWriter();
   try {
     const { error } = await authClient.signOut();
     return !error;

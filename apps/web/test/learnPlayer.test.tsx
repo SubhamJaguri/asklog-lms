@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Learn } from "@/components/Learn";
 import { api } from "@/lib/api";
-import { resetProgressWriters } from "@/lib/progressWriter";
+import { retireProgressWriter } from "@/lib/progressWriter";
 import type { ViewerState } from "@/lib/viewer";
 import { loadYouTube } from "@/lib/youtube";
 import { router } from "./helpers/navigation";
@@ -30,7 +30,7 @@ function later<T>() {
 }
 
 beforeEach(() => {
-  resetProgressWriters();
+  retireProgressWriter();
   FakePlayer.made = [];
   vi.mocked(loadYouTube).mockResolvedValue(fakeYT);
   router.push.mockClear();
@@ -147,11 +147,11 @@ describe("Learn, a course lesson", () => {
     act(() => player.emit(STATE.PAUSED, start + 30));
     await act(async () => undefined);
     // The newer place waits for the first answer.
-    expect(save.mock.calls).toEqual([["lesson-6", start + 15]]);
+    expect(save.mock.calls.map(([id, at]) => [id, at])).toEqual([["lesson-6", start + 15]]);
 
     await act(async () => saves[0]!.fail(new Error("down")));
     await act(async () => undefined);
-    expect(save.mock.calls).toEqual([
+    expect(save.mock.calls.map(([id, at]) => [id, at])).toEqual([
       ["lesson-6", start + 15],
       ["lesson-6", start + 30],
     ]);
@@ -214,7 +214,7 @@ describe("Learn, a course lesson", () => {
     // Lesson 6's place is still on its way: lesson 7's mark waits for it.
     expect(mark).not.toHaveBeenCalled();
     await act(async () => first.settle());
-    expect(mark).toHaveBeenCalledWith("lesson-7", true);
+    expect(mark).toHaveBeenCalledWith("lesson-7", true, expect.any(Number));
   });
 
   it("saves in Strict Mode, where effects run twice", async () => {
@@ -232,7 +232,7 @@ describe("Learn, a course lesson", () => {
     act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
     await act(async () => screen.getByRole("button", { name: "Mark done" }).click());
     expect(save).toHaveBeenCalledTimes(1);
-    expect(mark).toHaveBeenCalledWith("lesson-6", true);
+    expect(mark).toHaveBeenCalledWith("lesson-6", true, expect.any(Number));
     expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("6 / 13 done");
   });
 
@@ -252,6 +252,22 @@ describe("Learn, a course lesson", () => {
     await screen.findByRole("heading", { level: 1, name: /Too many clients/ });
     await act(async () => undefined);
     expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("7 / 13 done");
+  });
+
+  it("sends nothing more once the learner signs out", async () => {
+    session.current = learnerA;
+    const first = later<void>();
+    vi.spyOn(api, "saveLessonPosition").mockReturnValueOnce(first.promise);
+    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    const page = await open(lesson6);
+    act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
+    await act(async () => undefined);
+    act(() => screen.getByRole("button", { name: "Mark done" }).click());
+
+    session.current = { status: "signed-out" };
+    await act(async () => page.rerender(<Learn />));
+    await act(async () => first.settle());
+    expect(mark).not.toHaveBeenCalled();
   });
 });
 

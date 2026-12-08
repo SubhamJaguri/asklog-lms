@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { api } from "@/lib/api";
 import { signInHref } from "@/lib/auth";
 import { lessonsOf } from "@/lib/course";
-import { progressWriterFor } from "@/lib/progressWriter";
+import { progressWriterFor, retireProgressWriter } from "@/lib/progressWriter";
 import { courseHref, lessonHref } from "@/lib/links";
 import type { Lesson, Section, SectionDetail } from "@/lib/types";
 import { useLoad, type Loaded } from "@/lib/useLoad";
@@ -161,6 +161,11 @@ export function Learn() {
   // The learner's one writer for the page's lifetime: never closed on unmount,
   // so a save still on its way stays ahead of the next player's.
   const writer = viewerId ? progressWriterFor(viewerId) : null;
+  // Signed out (here or anywhere the session is read), the writer sends nothing more.
+  const signedOut = session.status === "signed-out";
+  useEffect(() => {
+    if (signedOut) retireProgressWriter();
+  }, [signedOut]);
 
   const title = ready?.data.lesson.title;
   useEffect(() => {

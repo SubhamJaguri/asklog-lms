@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { progressWriter, progressWriterFor, resetProgressWriters } from "@/lib/progressWriter";
+import { nextSeq, progressWriter, progressWriterFor, retireProgressWriter } from "@/lib/progressWriter";
 
 /** An api whose requests the test answers one by one. */
 function slowApi() {
@@ -9,8 +9,8 @@ function slowApi() {
   return {
     calls,
     api: {
-      saveLessonPosition: vi.fn((id: string, seconds: number) => request(`position ${id} ${seconds}`)),
-      markLesson: vi.fn((id: string, done: boolean) => request(`mark ${id} ${done}`)),
+      saveLessonPosition: vi.fn((id: string, seconds: number, _seq: number) => request(`position ${id} ${seconds}`)),
+      markLesson: vi.fn((id: string, done: boolean, _seq: number) => request(`mark ${id} ${done}`)),
     },
   };
 }
@@ -33,6 +33,43 @@ describe("progressWriter", () => {
     expect(calls.map((c) => c.what)).toEqual(["position lesson-1 100", "position lesson-2 5"]);
     calls[1]!.settle();
     expect(await second).toBe(true);
+  });
+
+  it("numbers each write above the one before, in the order sent", async () => {
+    const { api, calls } = slowApi();
+    const writer = progressWriter(api);
+    void writer.position("lesson-1", 10);
+    void writer.mark("lesson-1", true);
+    for (let i = 0; i < 2; i++) {
+      await flush();
+      calls[i]?.settle();
+    }
+    const position = api.saveLessonPosition.mock.calls[0]![2] as number;
+    const mark = api.markLesson.mock.calls[0]![2] as number;
+    expect(mark).toBeGreaterThan(position);
+    // The same millisecond still counts up.
+    expect(nextSeq(1000)).toBeLessThan(nextSeq(1000));
+  });
+
+  it("replaces only a place in the same lesson", async () => {
+    const { api, calls } = slowApi();
+    const writer = progressWriter(api);
+    void writer.position("lesson-1", 10);
+    await flush();
+    void writer.position("lesson-1", 20);
+    void writer.position("lesson-1", 25);
+    // Another course's lesson keeps its own place.
+    void writer.position("other-course-lesson", 5);
+    for (let i = 0; i < 3; i++) {
+      await flush();
+      calls[i]?.settle();
+    }
+    await flush();
+    expect(calls.map((c) => c.what)).toEqual([
+      "position lesson-1 10",
+      "position lesson-1 25",
+      "position other-course-lesson 5",
+    ]);
   });
 
   it("replaces a place still waiting with the newer one", async () => {
@@ -98,7 +135,7 @@ describe("progressWriter", () => {
 
 describe("progressWriterFor", () => {
   it("keeps one writer per learner, and closes it for the next learner", async () => {
-    resetProgressWriters();
+    retireProgressWriter();
     const { api, calls } = slowApi();
     const a = progressWriterFor("a", api);
     expect(progressWriterFor("a", api)).toBe(a);
@@ -112,7 +149,24 @@ describe("progressWriterFor", () => {
     // What was queued for learner a is never sent with learner b's session.
     expect(await queued).toBe(false);
     expect(calls).toHaveLength(1);
-    resetProgressWriters();
+    retireProgressWriter();
+  });
+
+  it("is retired when the learner signs out, from any page", async () => {
+    // Whatever sign-out's own request answers: the writer is retired before it is sent.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    const auth = await import("@/lib/auth");
+    const { api, calls } = slowApi();
+    const writer = progressWriterFor("a", api);
+    void writer.position("lesson-1", 10);
+    const queued = writer.mark("lesson-1", true);
+    await flush();
+    await auth.signOut();
+    calls[0]!.settle();
+    expect(await queued).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(progressWriterFor("a", api)).not.toBe(writer);
+    retireProgressWriter();
+    vi.unstubAllGlobals();
   });
 });
-

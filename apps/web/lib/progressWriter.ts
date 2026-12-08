@@ -1,22 +1,34 @@
-// The learner's progress writes: one request at a time, in the order they
-// were asked for. Every write moves a course's resume point, so a late answer
-// from an earlier write must never land after a newer one, across lessons,
-// player mounts and visits to the course. There is one writer per learner for
-// the page's lifetime; a different learner closes the one before.
+// The learner's progress writes. Each carries a sequence number that only
+// goes up, and the api applies a write only when it is newer than the one
+// that set what it has, so a request that lands late (one the client stopped
+// waiting for, say) never undoes a later one. On top of that the writer keeps
+// it simple: one request at a time, in order, a waiting place replaced by a
+// newer one in the same lesson. There is one writer per learner; it is
+// retired when their session ends or changes, and a retired writer sends
+// nothing more.
 
 import { api, type Api } from "./api";
 
 export interface ProgressWriter {
   /**
    * Saves where the learner is, in seconds from the start of the video. A
-   * place still waiting its turn is replaced by the newer one. Resolves true
+   * place in the same lesson still waiting its turn is replaced by the newer
+   * one. Resolves true
    * once that place (or a newer one) is saved, false when it failed or was dropped.
    */
   position(lessonId: string, seconds: number): Promise<boolean>;
   /** Marks a lesson done or not, after every write before it, and before every write after it. Resolves true once saved. */
   mark(lessonId: string, done: boolean): Promise<boolean>;
-  /** Drops the writes that have not started; the learner changed. */
+  /** Drops the writes that have not started; the learner's session ended or changed. */
   close(): void;
+}
+
+let lastSeq = 0;
+
+/** The next write's number: the time in microseconds, and always above the last. */
+export function nextSeq(now = Date.now()): number {
+  lastSeq = Math.max(lastSeq + 1, now * 1000);
+  return lastSeq;
 }
 
 export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLesson">): ProgressWriter {
@@ -40,8 +52,7 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
 
   return {
     position(lessonId, seconds) {
-      if (waiting) {
-        waiting.lessonId = lessonId;
+      if (waiting?.lessonId === lessonId) {
         waiting.seconds = seconds;
         return waiting.saved;
       }
@@ -49,7 +60,7 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
       entry.saved = run(() => {
         // From here a newer place queues behind this request.
         if (waiting === entry) waiting = undefined;
-        return target.saveLessonPosition(entry.lessonId, entry.seconds);
+        return target.saveLessonPosition(entry.lessonId, entry.seconds, nextSeq());
       });
       waiting = entry;
       return entry.saved;
@@ -58,7 +69,7 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
       // A mark is a barrier: a place asked for after it queues behind it,
       // rather than joining a place queued before it.
       waiting = undefined;
-      return run(() => target.markLesson(lessonId, done));
+      return run(() => target.markLesson(lessonId, done, nextSeq()));
     },
     close() {
       closed = true;
@@ -83,8 +94,8 @@ export function progressWriterFor(learner: string, target: Pick<Api, "saveLesson
   return current.writer;
 }
 
-/** Forgets the current writer. For tests. */
-export function resetProgressWriters(): void {
+/** Retires the current writer: the learner's session ended or changed. Nothing it still holds is sent. */
+export function retireProgressWriter(): void {
   current?.writer.close();
   current = undefined;
 }
