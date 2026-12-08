@@ -519,8 +519,6 @@ export const courseEnrollments = pgTable(
       .references(() => courses.id, { onDelete: "cascade" }),
     startedAt: at().notNull().defaultNow(),
     lastLessonId: uuid().references(() => lessons.id, { onDelete: "set null" }),
-    /** The client's sequence number of the write that set `lastLessonId`; an older one never replaces it. */
-    resumeSeq: bigint({ mode: "number" }).notNull().default(0),
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.courseId] })],
@@ -541,11 +539,7 @@ export const progress = pgTable(
     videoId: uuid().references(() => videos.id, { onDelete: "cascade" }),
     /** Where to resume, in seconds into the video. */
     positionSeconds: integer(),
-    /** The client's sequence number of the write that set `positionSeconds`; an older one never replaces it. */
-    positionSeq: bigint({ mode: "number" }).notNull().default(0),
     completedAt: at(),
-    /** The same for `completedAt`, so a late mark never undoes a newer one. */
-    completedSeq: bigint({ mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

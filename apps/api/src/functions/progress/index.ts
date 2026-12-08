@@ -37,23 +37,22 @@ export const functions: AnyApiFunction[] = [
     name: "mark",
     inputSchema: progressMarkInput,
     outputSchema: progressMarkOutput,
-    run: async ({ lessonId, done, seq }, ctx) => {
-      const saved = await saveLessonProgress(db(), ctx.caller.id, await playable(lessonId), { completed: done, seq });
-      return { done: saved.completed, applied: saved.applied };
+    run: async ({ lessonId, done }, ctx) => {
+      await saveLessonProgress(db(), ctx.caller.id, await playable(lessonId), { completed: done });
+      return { done };
     },
   },
   {
     name: "position",
     inputSchema: progressPositionInput,
     outputSchema: progressPositionOutput,
-    run: async ({ lessonId, positionSeconds, seq }, ctx) => {
+    run: async ({ lessonId, positionSeconds }, ctx) => {
       const lesson = await playable(lessonId);
       if (lesson.durationSeconds !== null && positionSeconds > lesson.durationSeconds) {
         throw new ApiError("Invalid input: positionSeconds: past the end of the video", "INVALID_INPUT");
       }
-      const saved = await saveLessonProgress(db(), ctx.caller.id, lesson, { positionSeconds, seq });
-      // A newer write may have stored a place already; a lesson never saved has none, read as its start.
-      return { positionSeconds: saved.positionSeconds ?? lesson.startSeconds, applied: saved.applied };
+      await saveLessonProgress(db(), ctx.caller.id, lesson, { positionSeconds });
+      return {};
     },
   },
   {

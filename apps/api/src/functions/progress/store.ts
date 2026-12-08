@@ -48,73 +48,40 @@ export async function findPlayableLesson(db: Db, lessonId: string): Promise<Play
   return row;
 }
 
-/** One write to a lesson: done or not, or the place in its video, with the client's sequence number. */
-export type ProgressChange = { completed: boolean; seq: number } | { positionSeconds: number; seq: number };
-
-/** What is stored after a write, and whether this write is what set it. */
-export interface SavedProgress {
-  completed: boolean;
-  positionSeconds: number | null;
-  applied: boolean;
-}
-
-/**
- * Records what the learner did in a lesson, and that it is the lesson to
- * resume. Each part (done, the place, the lesson to resume) is written only
- * when `seq` is newer than the write that set it, in one statement each, so a
- * request that lands late never undoes a later one, whatever order they
- * commit in.
- */
+/** Records what the learner did in a lesson, and that it is the lesson to resume. */
 export async function saveLessonProgress(
   db: Db,
   userId: string,
   lesson: PlayableLesson,
-  change: ProgressChange,
-): Promise<SavedProgress> {
+  change: { completed?: boolean; positionSeconds?: number },
+): Promise<void> {
   const now = new Date();
-  const marking = "completed" in change;
-  const values = {
-    userId,
-    sectionId: lesson.sectionId,
-    videoId: lesson.videoId,
-    updatedAt: now,
-    ...(marking
-      ? { completedAt: change.completed ? now : null, completedSeq: change.seq }
-      : { positionSeconds: change.positionSeconds, positionSeq: change.seq }),
-  };
-  // Each part takes the new value only from a newer write; the other part is left as stored.
   const set = {
-    positionSeconds: sql`case when excluded.position_seq > ${progress.positionSeq} then excluded.position_seconds else ${progress.positionSeconds} end`,
-    positionSeq: sql`greatest(${progress.positionSeq}, excluded.position_seq)`,
-    completedAt: sql`case when excluded.completed_seq > ${progress.completedSeq} then excluded.completed_at else ${progress.completedAt} end`,
-    completedSeq: sql`greatest(${progress.completedSeq}, excluded.completed_seq)`,
     updatedAt: now,
+    ...(change.completed !== undefined && { completedAt: change.completed ? now : null }),
+    ...(change.positionSeconds !== undefined && { positionSeconds: change.positionSeconds }),
   };
-  return db.transaction(async (tx) => {
-    const insert = tx.insert(progress).values(values);
+  await db.transaction(async (tx) => {
+    const insert = tx.insert(progress).values({ userId, sectionId: lesson.sectionId, videoId: lesson.videoId, ...set });
     // The unique indexes are partial: one per section, one per whole video.
-    const [stored] = await (lesson.sectionId
-      ? insert.onConflictDoUpdate({ target: [progress.userId, progress.sectionId], targetWhere: sql`section_id is not null`, set })
-      : insert.onConflictDoUpdate({ target: [progress.userId, progress.videoId], targetWhere: sql`video_id is not null`, set })
-    ).returning({
-      completedAt: progress.completedAt,
-      completedSeq: progress.completedSeq,
-      positionSeconds: progress.positionSeconds,
-      positionSeq: progress.positionSeq,
-    });
+    await (lesson.sectionId
+      ? insert.onConflictDoUpdate({
+          target: [progress.userId, progress.sectionId],
+          targetWhere: sql`section_id is not null`,
+          set,
+        })
+      : insert.onConflictDoUpdate({
+          target: [progress.userId, progress.videoId],
+          targetWhere: sql`video_id is not null`,
+          set,
+        }));
     await tx
       .insert(courseEnrollments)
-      .values({ userId, courseId: lesson.courseId, lastLessonId: lesson.id, resumeSeq: change.seq, updatedAt: now })
+      .values({ userId, courseId: lesson.courseId, lastLessonId: lesson.id, updatedAt: now })
       .onConflictDoUpdate({
         target: [courseEnrollments.userId, courseEnrollments.courseId],
-        set: { lastLessonId: lesson.id, resumeSeq: change.seq, updatedAt: now },
-        setWhere: sql`${courseEnrollments.resumeSeq} < ${change.seq}`,
+        set: { lastLessonId: lesson.id, updatedAt: now },
       });
-    return {
-      completed: stored!.completedAt !== null,
-      positionSeconds: stored!.positionSeconds,
-      applied: (marking ? stored!.completedSeq : stored!.positionSeq) === change.seq,
-    };
   });
 }
 
