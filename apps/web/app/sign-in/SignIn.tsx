@@ -1,6 +1,7 @@
 "use client";
 
 import type { SignInMethods } from "@asklog-lms/contracts";
+import { formatTimecode } from "@asklog-lms/design";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -336,20 +337,25 @@ export function SignIn() {
   );
 }
 
-// The stream and section the design shows: one bright span on a whole stream.
+// A real section from the catalog, on its stream's ribbon: one bright span on
+// a whole stream, as the design shows it. Its stream is the 13 Nov 2026 one;
+// the cuts are where that stream's sections start.
 const EXAMPLE = {
-  youtubeId: "pBhwsd6CHpM",
+  youtubeId: "TZhVaMHYnQg",
   title: "Vibe coding an app like a senior engineer",
-  meta: "GPT Astra + Opus 5.5 · 23 Oct 2026 · 8:21:23",
-  duration: 30083,
+  meta: "Fable 5.2 + Opus 5.5 · 13 Nov 2026 · 3:17:24",
+  duration: 11844,
   section: {
-    start: 8070,
-    end: 8590,
-    title: "Why serverless runs Postgres out of connections",
+    start: 10231,
+    end: 10613,
+    title: "Is pg_notify scalable? Triggers, a change table and sharding",
   },
 };
 
-const EXAMPLE_CUTS = [0, 1950, 3700, 5480, 6900, 8070, 8590, 10900, 14200, 18300, 24100, 30083];
+const EXAMPLE_CUTS = [
+  0, 867, 1264, 1532, 1830, 2228, 2423, 2788, 3154, 3584, 4116, 4560, 5120, 5639, 6116, 6606, 6938, 7487, 7874, 8107,
+  8742, 9189, 9640, 10231, 10613, 11347, 11844,
+];
 
 const EXAMPLE_SEGMENTS: RibbonSegment[] = EXAMPLE_CUTS.slice(0, -1).map((start, i) => ({
   id: String(i),
@@ -372,7 +378,7 @@ function Example() {
       </div>
       <SegmentRibbon duration={EXAMPLE.duration} segments={EXAMPLE_SEGMENTS} />
       <p className={styles.exampleSection}>
-        <span className={`t-mono ${styles.examplePill}`}>2:14:30</span>
+        <span className={`t-mono ${styles.examplePill}`}>{formatTimecode(EXAMPLE.section.start)}</span>
         {EXAMPLE.section.title}
       </p>
     </figure>

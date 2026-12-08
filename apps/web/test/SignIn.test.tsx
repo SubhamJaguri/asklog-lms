@@ -83,6 +83,16 @@ describe("SignIn", () => {
     expect(screen.getByRole("button", { name: "Email me a sign-in link" }).hasAttribute("disabled")).toBe(false);
   });
 
+  it("shows a real section of the catalog as its example, at its own start", async () => {
+    methods.mockResolvedValue(known({ github: true, google: true, email: true }));
+    render(<SignIn />);
+    await screen.findByLabelText("Email");
+    const example = screen.getByRole("figure");
+    expect(example.textContent).toContain("Is pg_notify scalable? Triggers, a change table and sharding");
+    expect(example.textContent).toContain("2:50:31");
+    expect(screen.queryByText(/Why serverless runs Postgres out of connections/)).toBeNull();
+  });
+
   it("offers only the ways of signing in the api has on", async () => {
     methods.mockResolvedValue(known({ github: false, google: false, email: true }));
     render(<SignIn />);
