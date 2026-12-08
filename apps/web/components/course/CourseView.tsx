@@ -20,7 +20,7 @@ import {
   upNext,
 } from "@/lib/course";
 import { signInHref } from "@/lib/auth";
-import { courseHref, lessonPlayHref } from "@/lib/links";
+import { courseHref, lessonHref } from "@/lib/links";
 import { SAMPLE_DATA } from "@/lib/site";
 import { sectionRange } from "@/lib/sections";
 import type { CourseDetail, LessonProgress, PlayableLesson } from "@/lib/types";
@@ -49,12 +49,8 @@ export function CourseView({ course, progress, viewer, account = { status: "read
   const from = course.level;
   const to = course.levelTo;
 
-  /** Where a lesson plays: the saved place when it is the one to resume, else its start. */
-  const playHref = (lesson: PlayableLesson) => {
-    const saved = progress.resume?.lessonId === lesson.id ? progress.resume.positionSeconds : undefined;
-    const video = lesson.kind === "section" ? lesson.section.video : lesson.video;
-    return lessonPlayHref(course.slug, lesson.id, video.externalId, saved ?? lessonRange(lesson).start);
-  };
+  // The player picks up the saved place of the lesson to resume.
+  const playHref = (lesson: PlayableLesson) => lessonHref(course.slug, lesson.id);
 
   /** A lesson on YouTube from its start: what plays when no account can be asked. */
   const watchHref = (lesson: PlayableLesson) => {

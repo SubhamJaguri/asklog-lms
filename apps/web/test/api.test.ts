@@ -166,6 +166,27 @@ describe("api client", () => {
     expect(await api.topic("nope")).toBeNull();
   });
 
+  it("reads a section from catalog/section, and a malformed id as nothing to play", async () => {
+    const video = { id: "v1", externalId: "yt1", kind: "live", title: "Stream", publishedAt: null, durationSeconds: 3600, thumbnailUrl: null };
+    const section = { id: "s1", title: "Pooling", summary: null, level: null, startSeconds: 60, endSeconds: 120, isPick: false, video, topics: [] };
+    const found = await withApi((url) => {
+      expect(String(url)).toContain("/catalog/section");
+      return { status: "ok", output: { section, previous: null, next: null, transcript: "we add a pool" } };
+    });
+    expect(await found.api.section("s1")).toMatchObject({
+      id: "s1",
+      startSeconds: 60,
+      video: { externalId: "yt1" },
+      transcript: { kind: "text", text: "we add a pool" },
+      previous: null,
+      next: null,
+    });
+
+    vi.resetModules();
+    const bad = await withApi(() => ({ status: "error", errorMessage: "Not a uuid", errorCode: "INVALID_INPUT" }));
+    expect(await bad.api.section("nope")).toBeNull();
+  });
+
   it("throws other errors, with their code", async () => {
     const { api } = await withApi(() => ({ status: "error", errorMessage: "Down", errorCode: "FORBIDDEN" }), 200);
     await expect(api.categories()).rejects.toMatchObject({ code: "FORBIDDEN" });

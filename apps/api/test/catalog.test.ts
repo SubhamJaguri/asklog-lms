@@ -301,6 +301,9 @@ describe("catalog/section", () => {
       topics: [{ slug: "k3s" }, { slug: "kubernetes" }],
     });
     expect(install.previous).toBeNull();
+    expect(install.transcript).toBe(
+      "so k3s is a whole kubernetes in one binary, we install it with the script and pin the version",
+    );
     expect(install.next).toMatchObject({ title: "Argo CD sync: pulling the deploy branch", topics: [{ slug: "argo-cd" }, { slug: "kubernetes" }] });
 
     const argo = await ok<SectionOutput>("section", { id: await sectionId("Argo CD sync: pulling the deploy branch") });

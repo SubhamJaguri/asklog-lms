@@ -10,6 +10,7 @@ import type {
   Lesson as CatalogLesson,
   LessonUnavailableReason,
   SearchOutput,
+  SectionOutput,
   SectionSummary,
   TopicOutput,
   TopicsOutput,
@@ -28,6 +29,7 @@ import type {
   SearchQuery,
   SearchResponse,
   Section,
+  SectionDetail,
   Stream,
   StreamDetail,
   TimeFilter,
@@ -73,6 +75,16 @@ export function toCourse(c: CatalogCourse): CourseSummary {
     streamCount: c.streamCount,
     videoCount: 0,
     modules: [],
+  };
+}
+
+/** catalog/section as the player reads it. The api's transcripts are plain text, without times. */
+export function toSectionDetail(out: SectionOutput): SectionDetail {
+  return {
+    ...toSection(out.section),
+    transcript: out.transcript ? { kind: "text", text: out.transcript } : { kind: "none" },
+    previous: out.previous && toSection(out.previous),
+    next: out.next && toSection(out.next),
   };
 }
 
@@ -254,6 +266,7 @@ export function toStream(out: VideoOutput): StreamDetail {
     sectionCount: out.sections.length,
     // The description's first paragraph; the rest is links and chapters.
     summary: out.video.description.split(/\n\s*\n/)[0]?.trim() ?? "",
+    chapters: out.video.chapters.map(({ startSeconds, title }) => ({ startSeconds, title })),
     sections: out.sections.map(toSection),
   };
 }

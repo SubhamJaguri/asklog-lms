@@ -7,6 +7,7 @@ import {
   courseDetails,
   courses,
   lessonProgress,
+  transcripts,
   overview,
   progress,
   sections,
@@ -21,7 +22,16 @@ import type { FixtureSection } from "./fixtures";
 import { highlight } from "@asklog-lms/design";
 import { newestFirst, sectionLength } from "./sections";
 import type { Api } from "./api";
-import type { LadderStep, SearchQuery, SearchResponse, Section, Stream, TopicDetail, TopicSummary } from "./types";
+import type {
+  LadderStep,
+  LessonProgress,
+  SearchQuery,
+  SearchResponse,
+  Section,
+  Stream,
+  TopicDetail,
+  TopicSummary,
+} from "./types";
 
 const DAY = 86_400_000;
 /** The fixtures' "now": the day after the latest stream. */
@@ -175,6 +185,7 @@ export const sampleApi: Api = {
     return {
       ...found,
       summary: streamSummaries[id] ?? "",
+      chapters: [],
       sections: sections.filter((s) => s.video.id === id).map(stripLine),
     };
   },
@@ -184,4 +195,35 @@ export const sampleApi: Api = {
   watched: async () => watched,
   course: async (slug) => courseDetails.find((c) => c.slug === slug) ?? null,
   courseProgress: async (slug) => lessonProgress[slug] ?? { done: [], resume: null },
+  section: async (id) => {
+    const found = sections.find((s) => s.id === id);
+    if (!found) return null;
+    const stream = sections.filter((s) => s.video.id === found.video.id).sort((a, b) => a.startSeconds - b.startSeconds);
+    const at = stream.indexOf(found);
+    const lines = transcripts[id];
+    return {
+      ...stripLine(found),
+      transcript: lines?.length ? { kind: "lines", lines } : { kind: "none" },
+      previous: at > 0 ? stripLine(stream[at - 1]!) : null,
+      next: at < stream.length - 1 ? stripLine(stream[at + 1]!) : null,
+    };
+  },
+  // The sample learner's progress changes for the page's lifetime only.
+  markLesson: async (lessonId, done) => {
+    const [slug, progress] = progressOf(lessonId);
+    const rest = progress.done.filter((id) => id !== lessonId);
+    lessonProgress[slug] = { ...progress, done: done ? [...rest, lessonId] : rest };
+    return done;
+  },
+  saveLessonPosition: async (lessonId, positionSeconds) => {
+    const [slug, progress] = progressOf(lessonId);
+    lessonProgress[slug] = { ...progress, resume: { lessonId, positionSeconds: Math.floor(positionSeconds) } };
+  },
 };
+
+/** The sample progress of the course a lesson is in. */
+function progressOf(lessonId: string): [string, LessonProgress] {
+  const course = courseDetails.find((c) => c.modules.some((m) => m.lessons.some((l) => l.id === lessonId)));
+  if (!course) throw new Error(`No sample course has lesson ${lessonId}`);
+  return [course.slug, lessonProgress[course.slug] ?? { done: [], resume: null }];
+}

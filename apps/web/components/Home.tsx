@@ -16,7 +16,7 @@ import { VideoThumb } from "@/components/ui/VideoThumb";
 import { api } from "@/lib/api";
 import { courseCard } from "@/lib/courses";
 import { popularSearches } from "@/lib/popular";
-import { categoryHref, courseHref, playHref, resumeHref, searchHref, topicHref } from "@/lib/links";
+import { categoryHref, courseHref, lessonHref, searchHref, sectionHref, topicHref } from "@/lib/links";
 import { MaybeLink, SmartLink } from "@/components/ui/SmartLink";
 import type { Category, CourseProgress, CourseSummary, Overview, Stream, StreamDetail } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
@@ -263,7 +263,7 @@ function Continue({ courses, progress }: { courses: CourseSummary[]; progress: C
             .join(" · ")}
         </p>
       </div>
-      <Button href={resumeHref(course.slug, next)} variant="amber" icon="play" block className={styles.resume}>
+      <Button href={lessonHref(course.slug, next.id)} variant="amber" icon="play" block className={styles.resume}>
         Resume lesson
       </Button>
     </div>
@@ -368,7 +368,7 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
                 end: s.endSeconds ?? duration,
                 title: s.title,
                 state: "unwatched",
-                href: playHref(s),
+                href: sectionHref(s.id),
               }))}
             />
             <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
@@ -383,11 +383,11 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
             <li key={s.id}>
               <Timecode
                 seconds={s.startSeconds}
-                href={playHref(s)}
+                href={sectionHref(s.id)}
                 label={s.title}
                 hours={hours}
               />
-              <SmartLink href={playHref(s)} className={styles.momentTitle}>
+              <SmartLink href={sectionHref(s.id)} className={styles.momentTitle}>
                 {s.title}
               </SmartLink>
             </li>
