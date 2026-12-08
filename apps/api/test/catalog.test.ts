@@ -505,6 +505,34 @@ describe("catalog/stats and catalog/videos", () => {
     expect(out.page).toEqual({ limit: 20, offset: 0, hasMore: false });
   });
 
+  it("says what each video is about from its own sections, not its YouTube text", async () => {
+    const { videos } = await ok<VideosOutput>("videos", { kind: "live" });
+    const k3s = videos.find((v) => v.externalId === "sample00001")!;
+    // Kubernetes is on both of its sections; each topic is on no other stream.
+    expect(k3s.digest.topics.map((t) => t.slug)).toEqual(["kubernetes", "argo-cd", "k3s"]);
+    expect(k3s.digest.highlights).toEqual(["Installing k3s on an arm64 server", "Argo CD sync: pulling the deploy branch"]);
+    // The proposed section is not a highlight.
+    const agents = videos.find((v) => v.externalId === "sample00002")!;
+    expect(agents.digest.highlights).toEqual(['"Too many clients" under a load test']);
+
+    const one = await ok<VideoOutput>("video", { id: k3s.id });
+    expect(one.video.digest).toEqual(k3s.digest);
+  });
+
+  it("weighs a topic by how few videos share it", async () => {
+    // Tag the agents stream's section with Kubernetes too: it is now on both streams, so it weighs less.
+    const [clients] = await db().select({ id: sections.id }).from(sections).where(eq(sections.title, '"Too many clients" under a load test'));
+    const [kubernetes] = await db().select({ id: topics.id }).from(topics).where(eq(topics.slug, "kubernetes"));
+    await db().insert(sectionTopics).values({ sectionId: clients!.id, topicId: kubernetes!.id, status: "approved" });
+    try {
+      const { videos } = await ok<VideosOutput>("videos", { kind: "live" });
+      const agents = videos.find((v) => v.externalId === "sample00002")!;
+      expect(agents.digest.topics.map((t) => t.slug)).toEqual(["postgres-connections", "kubernetes"]);
+    } finally {
+      await db().delete(sectionTopics).where(and(eq(sectionTopics.sectionId, clients!.id), eq(sectionTopics.topicId, kubernetes!.id)));
+    }
+  });
+
   it("filters by kind and pages", async () => {
     const live = await ok<VideosOutput>("videos", { kind: "live", limit: 1 });
     expect(live.videos.map((v) => v.externalId)).toEqual(["sample00002"]);

@@ -25,6 +25,7 @@ import type {
   VideoOutput,
   VideoSummary,
   StatsOutput,
+  VideoDigest,
   VideosOutput,
   searchInputSchema,
   topicInputSchema,
@@ -507,6 +508,82 @@ export async function getCourse(input: { slug: string }): Promise<CourseOutput> 
 
 // catalog/video --------------------------------------------------------------
 
+// Video digests ----------------------------------------------------------------
+
+/** How many topics and highlights a digest names. */
+const DIGEST_SIZE = 3;
+
+/**
+ * What each video is about, from its own sections (VideoDigest). A topic's
+ * weight in a video is the video's sections on it times ln((N + 1) / n), where
+ * N videos have tagged sections and n of them have the topic: a topic on
+ * nearly every video ("Live Q&A") weighs little, one particular to this video
+ * a lot. Its highlights are its longest sections on its top topics, in the
+ * order they play.
+ */
+async function videoDigests(videoIds: string[]): Promise<Map<string, VideoDigest>> {
+  const digests = new Map<string, VideoDigest>(videoIds.map((id) => [id, { topics: [], highlights: [] }]));
+  if (videoIds.length === 0) return digests;
+  const visibleTag = and(sectionVisible, topicTagVisible);
+  const [spread, [total], rows] = await Promise.all([
+    db()
+      .select({ slug: topics.slug, videos: sql<number>`count(distinct ${videos.id})::int` })
+      .from(sectionTopics)
+      .innerJoin(sections, eq(sections.id, sectionTopics.sectionId))
+      .innerJoin(videos, eq(videos.id, sections.videoId))
+      .innerJoin(topics, eq(topics.id, sectionTopics.topicId))
+      .where(visibleTag)
+      .groupBy(topics.slug),
+    db()
+      .select({ videos: sql<number>`count(distinct ${videos.id})::int` })
+      .from(sectionTopics)
+      .innerJoin(sections, eq(sections.id, sectionTopics.sectionId))
+      .innerJoin(videos, eq(videos.id, sections.videoId))
+      .innerJoin(topics, eq(topics.id, sectionTopics.topicId))
+      .where(visibleTag),
+    db()
+      .select({
+        videoId: sections.videoId,
+        sectionId: sections.id,
+        title: sections.title,
+        startSeconds: sections.startSeconds,
+        seconds: sql<number>`greatest(coalesce(${sections.endSeconds}, ${videos.durationSeconds}, ${sections.startSeconds}) - ${sections.startSeconds}, 0)::int`,
+        slug: topics.slug,
+        name: topics.name,
+      })
+      .from(sectionTopics)
+      .innerJoin(sections, eq(sections.id, sectionTopics.sectionId))
+      .innerJoin(videos, eq(videos.id, sections.videoId))
+      .innerJoin(topics, eq(topics.id, sectionTopics.topicId))
+      .where(and(visibleTag, inArray(sections.videoId, videoIds))),
+  ]);
+  const videosWith = new Map(spread.map((t) => [t.slug, t.videos]));
+  const all = total?.videos ?? 0;
+
+  for (const [videoId, digest] of digests) {
+    const mine = rows.filter((row) => row.videoId === videoId);
+    const counts = new Map<string, { name: string; sections: number }>();
+    for (const row of mine) {
+      const known = counts.get(row.slug);
+      counts.set(row.slug, { name: row.name, sections: (known?.sections ?? 0) + 1 });
+    }
+    const top = [...counts]
+      .map(([slug, { name, sections: n }]) => ({ slug, name, weight: n * Math.log((all + 1) / (videosWith.get(slug) ?? 1)) }))
+      .sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name))
+      .slice(0, DIGEST_SIZE);
+    const chosen = new Set(top.map((t) => t.slug));
+    const bySection = new Map<string, { title: string; startSeconds: number; seconds: number }>();
+    for (const row of mine) if (chosen.has(row.slug)) bySection.set(row.sectionId, row);
+    digest.topics = top.map(({ slug, name }) => ({ slug, name }));
+    digest.highlights = [...bySection.values()]
+      .sort((a, b) => b.seconds - a.seconds || a.startSeconds - b.startSeconds)
+      .slice(0, DIGEST_SIZE)
+      .sort((a, b) => a.startSeconds - b.startSeconds)
+      .map((s) => s.title);
+  }
+  return digests;
+}
+
 export async function getVideo(input: { id: string }): Promise<VideoOutput> {
   const [video] = await db()
     .select({ ...videoColumns, description: videos.description, chapters: videos.chapters })
@@ -517,9 +594,10 @@ export async function getVideo(input: { id: string }): Promise<VideoOutput> {
     .where(and(eq(sections.videoId, video.id), sectionVisible))
     .orderBy(asc(sections.startSeconds));
   const { description, chapters, ...summary } = video;
+  const [sectionList, digests] = await Promise.all([withTopics(rows), videoDigests([video.id])]);
   return {
-    video: { ...toVideo(summary), description, chapters },
-    sections: await withTopics(rows),
+    video: { ...toVideo(summary), description, chapters, digest: digests.get(video.id)! },
+    sections: sectionList,
   };
 }
 
@@ -626,8 +704,10 @@ export async function listVideos(input: z.output<typeof videosInputSchema>): Pro
     .orderBy(sql`${videos.publishedAt} desc nulls last`, asc(videos.id))
     .limit(input.limit + 1)
     .offset(input.offset);
+  const page = rows.slice(0, input.limit);
+  const digests = await videoDigests(page.map((v) => v.id));
   return {
-    videos: rows.slice(0, input.limit).map(({ sectionCount: n, ...video }) => ({ ...toVideo(video), sectionCount: n })),
+    videos: page.map(({ sectionCount: n, ...video }) => ({ ...toVideo(video), sectionCount: n, digest: digests.get(video.id)! })),
     page: { limit: input.limit, offset: input.offset, hasMore: rows.length > input.limit && nextPageReachable(input) },
   };
 }

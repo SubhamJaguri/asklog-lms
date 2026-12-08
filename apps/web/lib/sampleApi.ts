@@ -12,7 +12,6 @@ import {
   progress,
   sections,
   streams,
-  streamSummaries,
   topicDescriptions,
   topicRefs,
   viewer,
@@ -29,7 +28,9 @@ import type {
   SearchResponse,
   Section,
   Stream,
+  StreamDigest,
   TopicDetail,
+  TopicRef,
   TopicSummary,
 } from "./types";
 
@@ -170,7 +171,23 @@ function topic(slug: string): TopicDetail | null {
   };
 }
 
-const allStreams = Object.values(streams).sort((a, b) => newestFirst(a.publishedAt, b.publishedAt));
+/** A sample stream's digest, as the api derives one: its longest sections, and their most common topics. */
+function digestOf(streamId: string): StreamDigest {
+  const own = sections.filter((s) => s.video.id === streamId);
+  const longest = [...own].sort((a, b) => (sectionLength(b) ?? 0) - (sectionLength(a) ?? 0)).slice(0, 3);
+  const counts = new Map<string, { topic: TopicRef; n: number }>();
+  for (const topic of longest.flatMap((s) => s.topics)) {
+    counts.set(topic.slug, { topic, n: (counts.get(topic.slug)?.n ?? 0) + 1 });
+  }
+  return {
+    topics: [...counts.values()].sort((a, b) => b.n - a.n).slice(0, 3).map((c) => c.topic),
+    highlights: longest.sort((a, b) => a.startSeconds - b.startSeconds).map((s) => s.title),
+  };
+}
+
+const allStreams = Object.values(streams)
+  .sort((a, b) => newestFirst(a.publishedAt, b.publishedAt))
+  .map((s) => ({ ...s, digest: digestOf(s.id) }));
 
 export const sampleApi: Api = {
   overview: async () => overview,
@@ -184,7 +201,6 @@ export const sampleApi: Api = {
     if (!found) return null;
     return {
       ...found,
-      summary: streamSummaries[id] ?? "",
       chapters: [],
       sections: sections.filter((s) => s.video.id === id).map(stripLine),
     };

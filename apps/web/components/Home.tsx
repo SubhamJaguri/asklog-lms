@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/States";
 import { Timecode } from "@/components/ui/Timecode";
 import { VideoThumb } from "@/components/ui/VideoThumb";
 import { api } from "@/lib/api";
+import { streamName } from "@/lib/course";
 import { courseCard } from "@/lib/courses";
 import { popularSearches } from "@/lib/popular";
 import { categoryHref, courseHref, lessonHref, searchHref, sectionHref, topicHref } from "@/lib/links";
@@ -158,10 +159,14 @@ export function Home() {
                           youtubeId={s.externalId}
                           badge={s.durationSeconds === null ? undefined : formatTimecode(s.durationSeconds)}
                         />
-                        <span className={styles.recentTitle}>{s.title.replace(/\s*🔴 LIVE$/u, "")}</span>
+                        <span className={styles.recentTitle}>{streamName(s)}</span>
+                        {s.digest && s.digest.highlights.length > 0 && (
+                          <span className={`${styles.recentHighlight} c-2`}>{s.digest.highlights.join(" · ")}</span>
+                        )}
                       </a>
                       <p className="t-mono c-2">
-                        {[formatDate(s.publishedAt), plural(s.sectionCount, "section")].filter(Boolean).join(" · ")}
+                        {/* The date is in the name already. */}
+                        {plural(s.sectionCount, "section")}
                       </p>
                     </li>
                   ))}
@@ -324,6 +329,8 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
   const duration = stream.durationSeconds;
   const hours = (duration ?? stream.sections.at(-1)?.startSeconds ?? 0) >= 3600;
   const shown = (stream.sections.some((s) => s.isPick) ? stream.sections.filter((s) => s.isPick) : stream.sections).slice(0, 6);
+  const highlights = stream.digest?.highlights ?? [];
+  const topicNames = stream.digest?.topics.map((t) => t.name).join(" · ");
   return (
     <section className={`${styles.block} ${styles.desktopOnly}`} aria-labelledby="latest">
       <SectionHeading
@@ -349,8 +356,16 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
             className={styles.latestThumb}
           />
           <div>
-            <h3 className={styles.latestTitle}>{stream.title.replace(/\s*🔴 LIVE$/u, "")}</h3>
-            {stream.summary && <p className={`${styles.latestSummary} c-2`}>{stream.summary}</p>}
+            <h3 className={styles.latestTitle}>{streamName(stream)}</h3>
+            {/* What it covers, from its own sections: its YouTube description is the channel's template. */}
+            {highlights.length > 0 && (
+              <ul className={`${styles.latestHighlights} c-2`} aria-label="Covers">
+                {highlights.map((title) => (
+                  <li key={title}>{title}</li>
+                ))}
+              </ul>
+            )}
+            {topicNames && <p className={`t-mono c-2 ${styles.latestTopics}`}>{topicNames}</p>}
             {stream.viewCount !== undefined && (
               <p className="t-mono c-2">{formatCount(stream.viewCount)} views on YouTube</p>
             )}

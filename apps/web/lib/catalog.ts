@@ -266,8 +266,7 @@ export function toStream(out: VideoOutput): StreamDetail {
   return {
     ...toVideo(out.video),
     sectionCount: out.sections.length,
-    // The description's first paragraph; the rest is links and chapters.
-    summary: out.video.description.split(/\n\s*\n/)[0]?.trim() ?? "",
+    digest: out.video.digest,
     chapters: out.video.chapters.map(({ startSeconds, title }) => ({ startSeconds, title })),
     sections: out.sections.map(toSection),
   };

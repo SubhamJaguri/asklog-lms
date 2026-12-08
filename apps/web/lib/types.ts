@@ -108,13 +108,25 @@ export interface CourseProgress {
 }
 
 /** A stream and how many of its sections are approved. */
+/**
+ * What a stream is about, from its own sections: the channel gives every
+ * stream the same YouTube title and description, so pages show this instead.
+ */
+export interface StreamDigest {
+  /** Its most distinctive topics, up to three. */
+  topics: TopicRef[];
+  /** Titles of its longest sections on those topics, in the order they play; up to three. */
+  highlights: string[];
+}
+
 export interface Stream extends Video {
   sectionCount: number;
+  /** Where the api sends it (the stream lists and a stream's page). */
+  digest?: StreamDigest;
 }
 
 /** A stream with its sections, in order. */
 export interface StreamDetail extends Stream {
-  summary: string;
   /** Chapters from the video's YouTube description, in order. */
   chapters: Chapter[];
   sections: Section[];
