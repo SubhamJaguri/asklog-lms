@@ -3,6 +3,7 @@
  * pages draw (lib/types.ts). Anything the api does not send yet (a section
  * count per stream, the course's modules) is left out rather than invented.
  */
+import { PAGE_OFFSET_MAX, type Page } from "@asklog-lms/contracts";
 import type {
   CourseOutput,
   CourseSummary as CatalogCourse,
@@ -220,6 +221,12 @@ function streamsOf(sections: Section[]): Stream[] {
   return [...byVideo.values()].sort((a, b) => newestFirst(a.publishedAt, b.publishedAt));
 }
 
+/** Where the page after this one starts, or null when there is none the api will serve. */
+export function nextOffset(page: Page, received: number): number | null {
+  const next = page.offset + received;
+  return page.hasMore && received > 0 && next <= PAGE_OFFSET_MAX ? next : null;
+}
+
 export function toTopic(out: TopicOutput): TopicDetail {
   const sections = out.sections.map(toSection);
   return {
@@ -236,6 +243,7 @@ export function toTopic(out: TopicOutput): TopicDetail {
     streams: streamsOf(sections),
     ladder: ladderStages(out.ladder.map(toSection)),
     sections,
+    sectionsNextOffset: nextOffset(out.sectionsPage, out.sections.length),
     courses: out.courses.map(toCourse),
   };
 }

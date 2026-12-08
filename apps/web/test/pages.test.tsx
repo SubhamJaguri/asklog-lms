@@ -48,6 +48,20 @@ describe("Home", () => {
     expect(screen.queryByRole("heading", { name: "Courses" })).toBeNull();
   });
 
+  it("looks past the recent streams for one with sections to show as just indexed", async () => {
+    const all = await api.streams({ limit: 20 });
+    const waiting = all.slice(0, 6).map((s) => ({ ...s, sectionCount: 0 }));
+    const indexed = { ...all[6]!, sectionCount: 12 };
+    const streams = vi
+      .spyOn(api, "streams")
+      .mockImplementation(async ({ offset = 0 }) => (offset === 0 ? waiting : [{ ...all[7]!, sectionCount: 0 }, indexed]));
+    const stream = vi.spyOn(api, "stream");
+    render(<Home />);
+    await screen.findByRole("heading", { name: "Just indexed" });
+    expect(streams).toHaveBeenCalledWith(expect.objectContaining({ offset: 6 }));
+    expect(stream).toHaveBeenCalledWith(indexed.id);
+  });
+
   it("shows the newest stream that has sections as just indexed", async () => {
     const streams = await api.streams({ limit: 6 });
     const [waiting, ...rest] = streams;
@@ -246,6 +260,32 @@ describe("Topic", () => {
     expect(
       screen.getByRole("heading", { name: `${real!.sections.length} of ${real!.sections.length + 290} sections` }),
     ).toBeTruthy();
+  });
+
+  it("shows a big topic's further sections a page at a time", async () => {
+    at("/topic?slug=postgres");
+    const real = (await api.topic("postgres"))!;
+    const [firstPage, rest] = [real.sections.slice(0, 2), real.sections.slice(2)];
+    vi.spyOn(api, "topic").mockResolvedValue({ ...real, sections: firstPage, sectionsNextOffset: 2 });
+    const pages = vi.spyOn(api, "topicSections").mockResolvedValue({ sections: rest, nextOffset: null });
+    render(<Topic />);
+    expect(await screen.findByRole("heading", { name: `2 of ${real.sectionCount} sections` })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Show more sections" }));
+    expect(await screen.findByRole("heading", { name: `All ${real.sectionCount} sections` })).toBeTruthy();
+    expect(pages).toHaveBeenCalledWith("postgres", 2);
+    expect(screen.queryByRole("button", { name: "Show more sections" })).toBeNull();
+  });
+
+  it("keeps the sections it has when the next page fails, and lets the reader try again", async () => {
+    at("/topic?slug=postgres");
+    const real = (await api.topic("postgres"))!;
+    vi.spyOn(api, "topic").mockResolvedValue({ ...real, sections: real.sections.slice(0, 2), sectionsNextOffset: 2 });
+    vi.spyOn(api, "topicSections").mockRejectedValue(new Error("offline"));
+    render(<Topic />);
+    await userEvent.click(await screen.findByRole("button", { name: "Show more sections" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: `2 of ${real.sectionCount} sections` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show more sections" })).toBeTruthy();
   });
 
   it("says when there is no such topic", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ladderStages, toCategories, toCourseDetail, toTopic } from "@/lib/catalog";
+import { ladderStages, nextOffset, toCategories, toCourseDetail, toTopic } from "@/lib/catalog";
 import type { CourseOutput, SectionSummary, TopicOutput } from "@asklog-lms/contracts";
 import type { Section } from "@/lib/types";
 
@@ -46,6 +46,16 @@ describe("catalog answers for the pages", () => {
       ],
     });
     expect(categories.map((c) => [c.slug, c.name, c.topics.length])).toEqual([["all", "All topics", 2]]);
+  });
+
+  it("pages on while the api has more, and only as far as it serves", () => {
+    expect(nextOffset({ limit: 50, offset: 0, hasMore: true }, 50)).toBe(50);
+    expect(nextOffset({ limit: 50, offset: 50, hasMore: false }, 20)).toBeNull();
+    // An empty page ends it, whatever the flag says.
+    expect(nextOffset({ limit: 50, offset: 100, hasMore: true }, 0)).toBeNull();
+    // The api takes offsets up to 1000 (PAGE_OFFSET_MAX).
+    expect(nextOffset({ limit: 50, offset: 950, hasMore: true }, 50)).toBe(1000);
+    expect(nextOffset({ limit: 50, offset: 1000, hasMore: true }, 50)).toBeNull();
   });
 
   it("names the ladder's stages from its order", () => {

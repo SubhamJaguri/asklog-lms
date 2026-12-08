@@ -155,6 +155,7 @@ function topic(slug: string): TopicDetail | null {
     streams: [...byStream.values()],
     ladder,
     sections: covered.map(stripLine),
+    sectionsNextOffset: null,
     courses: slug === "postgres" ? courses.filter((c) => c.slug !== "agents-as-one-team") : [],
   };
 }
@@ -166,7 +167,8 @@ export const sampleApi: Api = {
   categories: async () => categories,
   topic: async (slug) => topic(slug),
   courses: async () => courses,
-  streams: async ({ limit }) => allStreams.slice(0, limit),
+  topicSections: async (slug, offset) => ({ sections: topic(slug)?.sections.slice(offset) ?? [], nextOffset: null }),
+  streams: async ({ limit, offset = 0 }) => allStreams.slice(offset, offset + limit),
   stream: async (id) => {
     const found = allStreams.find((s) => s.id === id);
     if (!found) return null;

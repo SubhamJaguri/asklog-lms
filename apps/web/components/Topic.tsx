@@ -232,7 +232,7 @@ function TopicView({ topic, watched, progress }: { topic: TopicDetail; watched: 
           </aside>
         </div>
 
-        <AllSections sections={topic.sections} total={topic.sectionCount} />
+        <AllSections slug={topic.slug} first={topic.sections} firstNext={topic.sectionsNextOffset} total={topic.sectionCount} />
       </div>
     </main>
   );
@@ -296,10 +296,38 @@ function sortSections(sections: Section[], order: Order): Section[] {
   });
 }
 
-/** The topic's sections the page loaded: all of them, or the api's first page of a big topic. */
-function AllSections({ sections, total }: { sections: Section[]; total: number }) {
+interface AllSectionsProps {
+  slug: string;
+  /** The first page, with the topic. */
+  first: Section[];
+  firstNext: number | null;
+  total: number;
+}
+
+/** Every section of the topic: the first page, and the rest a page at a time on request. */
+function AllSections({ slug, first, firstNext, total }: AllSectionsProps) {
   const [order, setOrder] = useState<Order>("newest");
+  const [sections, setSections] = useState(first);
+  const [next, setNext] = useState(firstNext);
+  const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const sorted = sortSections(sections, order);
+
+  async function showMore() {
+    if (next === null) return;
+    setMore("loading");
+    try {
+      const page = await api.topicSections(slug, next);
+      // A section the first pages already hold (the catalog moved meanwhile) is not shown twice.
+      setSections((held) => {
+        const seen = new Set(held.map((s) => s.id));
+        return [...held, ...page.sections.filter((s) => !seen.has(s.id))];
+      });
+      setNext(page.nextOffset);
+      setMore("idle");
+    } catch {
+      setMore("failed");
+    }
+  }
   return (
     <section className={styles.all} aria-labelledby="all-sections">
       <SectionHeading
@@ -360,6 +388,18 @@ function AllSections({ sections, total }: { sections: Section[]; total: number }
           </tbody>
         </table>
       </div>
+      {next !== null && (
+        <div className={styles.more}>
+          <Button onClick={showMore} disabled={more === "loading"}>
+            {more === "loading" ? "Loading sections" : "Show more sections"}
+          </Button>
+          {more === "failed" && (
+            <p className="t-small c-2" role="alert">
+              The next sections did not load. Try again.
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
