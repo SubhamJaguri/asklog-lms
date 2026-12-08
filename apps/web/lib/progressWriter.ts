@@ -1,11 +1,10 @@
-// The learner's progress writes. Each carries a sequence number that only
-// goes up, and the api applies a write only when it is newer than the one
-// that set what it has, so a request that lands late (one the client stopped
-// waiting for, say) never undoes a later one. On top of that the writer keeps
-// it simple: one request at a time, in order, a waiting place replaced by a
-// newer one in the same lesson. There is one writer per learner; it is
-// retired when their session ends or changes, and a retired writer sends
-// nothing more.
+// The learner's progress writes, as docs/design.md ("Progress writes")
+// settles them. The place to resume is best effort, last write wins: the
+// writer sends one request at a time, in order, and a waiting place is
+// replaced by a newer one in the same lesson. Done or not is set to an
+// explicit state, and pages show the state the api answers. There is one
+// writer per learner; it is retired when their session ends or changes, and
+// a retired writer sends nothing more.
 
 import { api, type Api } from "./api";
 
@@ -13,22 +12,18 @@ export interface ProgressWriter {
   /**
    * Saves where the learner is, in seconds from the start of the video. A
    * place in the same lesson still waiting its turn is replaced by the newer
-   * one. Resolves true
-   * once that place (or a newer one) is saved, false when it failed or was dropped.
+   * one. Resolves true once that place (or a newer one) is saved, false when
+   * it failed or was dropped.
    */
   position(lessonId: string, seconds: number): Promise<boolean>;
-  /** Marks a lesson done or not, after every write before it, and before every write after it. Resolves true once saved. */
-  mark(lessonId: string, done: boolean): Promise<boolean>;
+  /**
+   * Sets a lesson done or not, after every write before it and before every
+   * write after it. Resolves whether it is done as the api stored it, or null
+   * when the write failed or was dropped.
+   */
+  mark(lessonId: string, done: boolean): Promise<boolean | null>;
   /** Drops the writes that have not started; the learner's session ended or changed. */
   close(): void;
-}
-
-let lastSeq = 0;
-
-/** The next write's number: the time in microseconds, and always above the last. */
-export function nextSeq(now = Date.now()): number {
-  lastSeq = Math.max(lastSeq + 1, now * 1000);
-  return lastSeq;
 }
 
 export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLesson">): ProgressWriter {
@@ -36,14 +31,14 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
   let closed = false;
   let waiting: { lessonId: string; seconds: number; saved: Promise<boolean> } | undefined;
 
-  const run = (write: () => Promise<void>): Promise<boolean> => {
+  /** Runs `write` after every write before it; its answer, or null when it failed or was dropped. */
+  const run = <T>(write: () => Promise<T>): Promise<T | null> => {
     const turn = tail.then(async () => {
-      if (closed) return false;
+      if (closed) return null;
       try {
-        await write();
-        return true;
+        return await write();
       } catch {
-        return false;
+        return null;
       }
     });
     tail = turn;
@@ -57,11 +52,12 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
         return waiting.saved;
       }
       const entry = { lessonId, seconds, saved: Promise.resolve(false) };
-      entry.saved = run(() => {
+      entry.saved = run(async () => {
         // From here a newer place queues behind this request.
         if (waiting === entry) waiting = undefined;
-        return target.saveLessonPosition(entry.lessonId, entry.seconds, nextSeq());
-      });
+        await target.saveLessonPosition(entry.lessonId, entry.seconds);
+        return true;
+      }).then((saved) => saved === true);
       waiting = entry;
       return entry.saved;
     },
@@ -69,7 +65,7 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
       // A mark is a barrier: a place asked for after it queues behind it,
       // rather than joining a place queued before it.
       waiting = undefined;
-      return run(() => target.markLesson(lessonId, done, nextSeq()));
+      return run(() => target.markLesson(lessonId, done));
     },
     close() {
       closed = true;

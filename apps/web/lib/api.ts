@@ -15,6 +15,7 @@ import {
   type CoursesOutput,
   type ProgressCourseInput,
   type ProgressMarkInput,
+  type ProgressMarkOutput,
   type ProgressPositionInput,
   type SearchInput,
   type SearchOutput,
@@ -94,13 +95,13 @@ export interface Api {
   /** A section with its transcript, or null when there is no such section to show. */
   section(id: string): Promise<SectionDetail | null>;
   /**
-   * Marks a course lesson done, or not done. Needs a signed-in learner. `seq`
-   * orders the learner's writes (lib/progressWriter.ts): the api ignores a
-   * write older than the one that set what it has.
+   * Sets a course lesson done, or not done, and answers whether it is done as
+   * the api stored it: pages show that answer, not what they asked for.
+   * Needs a signed-in learner.
    */
-  markLesson(lessonId: string, done: boolean, seq: number): Promise<void>;
-  /** Saves where the learner is in a lesson, in seconds from the start of its video; `seq` as for markLesson. */
-  saveLessonPosition(lessonId: string, positionSeconds: number, seq: number): Promise<void>;
+  markLesson(lessonId: string, done: boolean): Promise<boolean>;
+  /** Saves where the learner is in a lesson, in seconds from the start of its video. Needs a signed-in learner. */
+  saveLessonPosition(lessonId: string, positionSeconds: number): Promise<void>;
 }
 
 /** Enough matches for a screenful, and the most catalog pages one search reads for them. */
@@ -230,11 +231,12 @@ const rpcApi: Api = {
       throw error;
     }
   },
-  markLesson: async (lessonId, done, seq) => {
-    await call("progress/mark", { lessonId, done, seq } satisfies ProgressMarkInput, signedInCall);
+  markLesson: async (lessonId, done) => {
+    const out = await call<ProgressMarkOutput>("progress/mark", { lessonId, done } satisfies ProgressMarkInput, signedInCall);
+    return out.done;
   },
-  saveLessonPosition: async (lessonId, positionSeconds, seq) => {
-    const input = { lessonId, positionSeconds: Math.floor(positionSeconds), seq } satisfies ProgressPositionInput;
+  saveLessonPosition: async (lessonId, positionSeconds) => {
+    const input = { lessonId, positionSeconds: Math.floor(positionSeconds) } satisfies ProgressPositionInput;
     await call("progress/position", input, signedInCall);
   },
 };

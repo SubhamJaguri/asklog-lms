@@ -231,15 +231,19 @@ export function Learn() {
   const onDone = async (id: string, done: boolean): Promise<boolean> => {
     if (!course || !writer) return false;
     const at = current.current;
-    if (!(await writer.mark(id, done))) return false;
-    if (!at.base || current.current.playing !== at.playing || current.current.base !== at.base) return true;
-    const load = at.base;
-    setChanged((previous) => {
-      const from = previous && previous.playing === at.playing && previous.base === load ? previous.course : course;
-      const rest = from.progress.done.filter((d) => d !== id);
-      return { playing: at.playing, base: load, course: { ...from, progress: { ...from.progress, done: done ? [...rest, id] : rest } } };
-    });
-    return true;
+    // The page shows done as the api stored it, whatever was asked.
+    const stored = await writer.mark(id, done);
+    if (stored === null) return false;
+    if (at.base && current.current.playing === at.playing && current.current.base === at.base) {
+      const load = at.base;
+      setChanged((previous) => {
+        const from = previous && previous.playing === at.playing && previous.base === load ? previous.course : course;
+        const rest = from.progress.done.filter((d) => d !== id);
+        return { playing: at.playing, base: load, course: { ...from, progress: { ...from.progress, done: stored ? [...rest, id] : rest } } };
+      });
+    }
+    // Saved as asked: only then does the player go on.
+    return stored === done;
   };
   return (
     <main>

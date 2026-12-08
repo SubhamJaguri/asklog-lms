@@ -101,7 +101,7 @@ describe("Learn, a course lesson", () => {
 
   it("plays the next lesson only once the end is saved as done, with a retry when it is not", async () => {
     session.current = learnerA;
-    const saves = [later<void>(), later<void>()];
+    const saves = [later<boolean>(), later<boolean>()];
     const mark = vi.spyOn(api, "markLesson").mockImplementation(() => saves[mark.mock.calls.length - 1]!.promise);
     await open(lesson6);
 
@@ -115,14 +115,14 @@ describe("Learn, a course lesson", () => {
     expect(screen.queryByText(/Play next in/)).toBeNull();
 
     await act(async () => screen.getByRole("button", { name: "Try again" }).click());
-    await act(async () => saves[1]!.settle());
+    await act(async () => saves[1]!.settle(true));
     expect(screen.getByText("Play next in 3")).toBeTruthy();
     expect(mark).toHaveBeenCalledTimes(2);
   });
 
   it("drops a Mark done answer that comes back for an earlier learner", async () => {
     session.current = learnerA;
-    const save = later<void>();
+    const save = later<boolean>();
     vi.spyOn(api, "markLesson").mockReturnValue(save.promise);
     const page = await open(lesson6);
     act(() => screen.getByRole("button", { name: "Mark done" }).click());
@@ -130,7 +130,7 @@ describe("Learn, a course lesson", () => {
     session.current = learnerB;
     page.rerender(<Learn />);
     await screen.findByRole("heading", { level: 1 });
-    await act(async () => save.settle());
+    await act(async () => save.settle(true));
     expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("5 / 13 done");
   });
 
@@ -181,7 +181,7 @@ describe("Learn, a course lesson", () => {
 
   it("stays when the learner chooses Keep watching, even while done is saving", async () => {
     session.current = learnerA;
-    const saved = later<void>();
+    const saved = later<boolean>();
     vi.spyOn(api, "markLesson").mockReturnValue(saved.promise);
     await open(lesson6);
     act(() => FakePlayer.last().emit(STATE.PAUSED, LESSON_END));
@@ -189,7 +189,7 @@ describe("Learn, a course lesson", () => {
 
     vi.useFakeTimers();
     try {
-      await act(async () => saved.settle());
+      await act(async () => saved.settle(true));
       act(() => vi.advanceTimersByTime(5000));
       expect(router.push).not.toHaveBeenCalled();
       expect(screen.queryByText(/Play next/)).toBeNull();
@@ -202,7 +202,7 @@ describe("Learn, a course lesson", () => {
     session.current = learnerA;
     const first = later<void>();
     vi.spyOn(api, "saveLessonPosition").mockReturnValueOnce(first.promise);
-    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(true);
     const page = await open(lesson6);
     act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
     await act(async () => undefined);
@@ -214,12 +214,12 @@ describe("Learn, a course lesson", () => {
     // Lesson 6's place is still on its way: lesson 7's mark waits for it.
     expect(mark).not.toHaveBeenCalled();
     await act(async () => first.settle());
-    expect(mark).toHaveBeenCalledWith("lesson-7", true, expect.any(Number));
+    expect(mark).toHaveBeenCalledWith("lesson-7", true);
   });
 
   it("saves in Strict Mode, where effects run twice", async () => {
     session.current = learnerA;
-    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(true);
     const save = vi.spyOn(api, "saveLessonPosition").mockResolvedValue(undefined);
     window.history.replaceState(null, "", lesson6);
     render(
@@ -232,13 +232,13 @@ describe("Learn, a course lesson", () => {
     act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
     await act(async () => screen.getByRole("button", { name: "Mark done" }).click());
     expect(save).toHaveBeenCalledTimes(1);
-    expect(mark).toHaveBeenCalledWith("lesson-6", true, expect.any(Number));
+    expect(mark).toHaveBeenCalledWith("lesson-6", true);
     expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("6 / 13 done");
   });
 
   it("shows a fresh load's progress, not an earlier change, after coming back to a lesson", async () => {
     session.current = learnerA;
-    vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    vi.spyOn(api, "markLesson").mockResolvedValue(true);
     const page = await open(lesson6);
     await act(async () => screen.getByRole("button", { name: "Mark done" }).click());
     expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("6 / 13 done");
@@ -258,7 +258,7 @@ describe("Learn, a course lesson", () => {
     session.current = learnerA;
     const first = later<void>();
     vi.spyOn(api, "saveLessonPosition").mockReturnValueOnce(first.promise);
-    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(true);
     const page = await open(lesson6);
     act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
     await act(async () => undefined);
@@ -268,6 +268,18 @@ describe("Learn, a course lesson", () => {
     await act(async () => page.rerender(<Learn />));
     await act(async () => first.settle());
     expect(mark).not.toHaveBeenCalled();
+  });
+
+  it("shows done as the api stored it, and goes on only when it is what was asked", async () => {
+    session.current = learnerA;
+    // The api answers that the lesson is not done (another tab undid it first).
+    vi.spyOn(api, "markLesson").mockResolvedValue(false);
+    await open(lesson6);
+    act(() => FakePlayer.last().emit(STATE.PAUSED, LESSON_END));
+    await act(async () => undefined);
+    expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("5 / 13 done");
+    expect(screen.queryByText(/Play next in/)).toBeNull();
+    expect(screen.getByText(/Could not save that this lesson is done/)).toBeTruthy();
   });
 });
 

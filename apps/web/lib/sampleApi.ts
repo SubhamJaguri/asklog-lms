@@ -213,6 +213,7 @@ export const sampleApi: Api = {
     const [slug, progress] = progressOf(lessonId);
     const rest = progress.done.filter((id) => id !== lessonId);
     lessonProgress[slug] = { ...progress, done: done ? [...rest, lessonId] : rest };
+    return done;
   },
   saveLessonPosition: async (lessonId, positionSeconds) => {
     const [slug, progress] = progressOf(lessonId);
