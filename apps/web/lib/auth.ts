@@ -72,18 +72,25 @@ export function signInHref(next: string, intent?: SignInIntent): string {
 /** What the learner was doing when sign-in was asked for; it sets the page's heading. */
 export type SignInIntent = "start-course" | "mark-done";
 
+/** How long the sign-in page waits to hear which ways are on before it offers every one. */
+export const SIGN_IN_METHODS_DEADLINE_MS = 3000;
+
 /**
- * Which ways of signing in the api has on. Null when it could not be asked:
- * the page then offers every way, and a failed attempt says why.
+ * Which ways of signing in the api has on. Null when it could not be asked in
+ * time: the page then offers every way, and a failed attempt says why.
  */
 export async function signInMethods(): Promise<SignInMethods | null> {
+  const abort = new AbortController();
+  const deadline = setTimeout(() => abort.abort(), SIGN_IN_METHODS_DEADLINE_MS);
   try {
-    const response = await fetch(API_ROOT + AUTH_METHODS_PATH, { credentials: "omit" });
+    const response = await fetch(API_ROOT + AUTH_METHODS_PATH, { credentials: "omit", signal: abort.signal });
     if (!response.ok) return null;
     const methods = signInMethodsSchema.safeParse(await response.json());
     return methods.success ? methods.data : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(deadline);
   }
 }
 

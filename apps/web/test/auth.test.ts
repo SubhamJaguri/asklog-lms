@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { safeNext, signInHref, signInMethods } from "@/lib/auth";
+import { SIGN_IN_METHODS_DEADLINE_MS, safeNext, signInHref, signInMethods } from "@/lib/auth";
 
 describe("safeNext", () => {
   it("keeps a path on this site", () => {
@@ -59,6 +59,7 @@ describe("signInHref", () => {
 
 describe("signInMethods", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -72,7 +73,10 @@ describe("signInMethods", () => {
     const on = { github: false, google: true, email: true };
     const fetch = answering(() => Response.json(on));
     expect(await signInMethods()).toEqual(on);
-    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/auth\/methods$/), { credentials: "omit" });
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/methods$/),
+      expect.objectContaining({ credentials: "omit" }),
+    );
   });
 
   it("is null when the api cannot say", async () => {
@@ -82,5 +86,21 @@ describe("signInMethods", () => {
     expect(await signInMethods()).toBeNull();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
     expect(await signInMethods()).toBeNull();
+  });
+
+  it("gives up at the deadline when the api does not answer", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      ),
+    );
+    const methods = signInMethods();
+    await vi.advanceTimersByTimeAsync(SIGN_IN_METHODS_DEADLINE_MS);
+    expect(await methods).toBeNull();
   });
 });
