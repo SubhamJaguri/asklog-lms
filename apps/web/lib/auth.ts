@@ -1,12 +1,15 @@
+import { AUTH_METHODS_PATH, signInMethodsSchema, type SignInMethods } from "@asklog-lms/contracts";
 import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { API_URL } from "./site";
+
+const API_ROOT = API_URL.replace(/\/$/, "");
 
 // The session is an HttpOnly cookie on the api's host; the browser sends it
 // because the site and the api are the same site and every call includes
 // credentials.
 export const authClient = createAuthClient({
-  baseURL: `${API_URL.replace(/\/$/, "")}/auth`,
+  baseURL: `${API_ROOT}/auth`,
   fetchOptions: { credentials: "include" },
   plugins: [magicLinkClient()],
 });
@@ -68,6 +71,21 @@ export function signInHref(next: string, intent?: SignInIntent): string {
 
 /** What the learner was doing when sign-in was asked for; it sets the page's heading. */
 export type SignInIntent = "start-course" | "mark-done";
+
+/**
+ * Which ways of signing in the api has on. Null when it could not be asked:
+ * the page then offers every way, and a failed attempt says why.
+ */
+export async function signInMethods(): Promise<SignInMethods | null> {
+  try {
+    const response = await fetch(API_ROOT + AUTH_METHODS_PATH, { credentials: "omit" });
+    if (!response.ok) return null;
+    const methods = signInMethodsSchema.safeParse(await response.json());
+    return methods.success ? methods.data : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Signs out; false when the api could not be reached or refused, so the session may still be live. */
 export async function signOut(): Promise<boolean> {

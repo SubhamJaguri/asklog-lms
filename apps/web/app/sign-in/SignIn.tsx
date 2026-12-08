@@ -1,13 +1,15 @@
 "use client";
 
+import type { SignInMethods } from "@asklog-lms/contracts";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
 import { SegmentRibbon, type RibbonSegment } from "@/components/ui/Ribbon";
 import { VideoThumb } from "@/components/ui/VideoThumb";
-import { authClient, safeNext, useSession, type SignInIntent } from "@/lib/auth";
+import { authClient, safeNext, signInMethods, useSession, type SignInIntent } from "@/lib/auth";
 import styles from "./SignIn.module.css";
 
 type Provider = "github" | "google";
@@ -42,6 +44,9 @@ export function describeError(code: string): string {
   }
 }
 
+/** What the page offers when the api could not say which ways are on: every one, and a failed attempt says why. */
+const EVERY_METHOD: SignInMethods = { github: true, google: true, email: true };
+
 /** A request that never got an answer: the connection dropped or the api is unreachable. */
 const NO_ANSWER = { status: 0 };
 
@@ -67,6 +72,20 @@ export function SignIn() {
     const code = params.get("error");
     return code ? describeError(code) : null;
   });
+  // Undefined while the api is asked which ways of signing in are on.
+  const [methods, setMethods] = useState<SignInMethods>();
+  useEffect(() => {
+    let live = true;
+    void signInMethods().then((on) => {
+      if (live) setMethods(on ?? EVERY_METHOD);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const social = methods ? methods.github || methods.google : false;
+  const closed = methods !== undefined && !social && !methods.email;
+
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
 
@@ -183,6 +202,17 @@ export function SignIn() {
                 </Button>
               </div>
             </div>
+          ) : closed ? (
+            <>
+              <h2 className={`t-h2 ${styles.title}`}>Sign-in is not open yet</h2>
+              <p className={styles.intro}>
+                Search and every section are open without an account. Signing in will save course progress once it
+                opens.
+              </p>
+              <Link href={next} className={buttonClass({ variant: "ink", block: true })}>
+                {next === "/" ? "Go to the home page" : "Back to where you were"}
+              </Link>
+            </>
           ) : (
             <>
               <h2 className={`t-h2 ${styles.title}`}>{copy.title}</h2>
@@ -198,56 +228,64 @@ export function SignIn() {
                 </p>
               )}
 
-              <div className={styles.providers}>
-                <Button
-                  variant="ink"
-                  icon="github"
-                  block
-                  disabled={pending !== null}
-                  onClick={() => withProvider("github")}
-                >
-                  {pending === "github" ? "Opening GitHub…" : "Continue with GitHub"}
-                </Button>
-                <Button
-                  variant="outline"
-                  icon="google"
-                  block
-                  disabled={pending !== null}
-                  onClick={() => withProvider("google")}
-                >
-                  {pending === "google" ? "Opening Google…" : "Continue with Google"}
-                </Button>
-              </div>
+              {social && (
+                <div className={styles.providers}>
+                  {methods?.github && (
+                    <Button
+                      variant="ink"
+                      icon="github"
+                      block
+                      disabled={pending !== null}
+                      onClick={() => withProvider("github")}
+                    >
+                      {pending === "github" ? "Opening GitHub…" : "Continue with GitHub"}
+                    </Button>
+                  )}
+                  {methods?.google && (
+                    <Button
+                      variant="outline"
+                      icon="google"
+                      block
+                      disabled={pending !== null}
+                      onClick={() => withProvider("google")}
+                    >
+                      {pending === "google" ? "Opening Google…" : "Continue with Google"}
+                    </Button>
+                  )}
+                </div>
+              )}
 
-              <div className={styles.or}>
-                <span>or</span>
-              </div>
+              {social && methods?.email && (
+                <div className={styles.or}>
+                  <span>or</span>
+                </div>
+              )}
 
-              <form onSubmit={sendLink} className={styles.emailForm}>
-                <label htmlFor="sign-in-email" className={styles.label}>
-                  Email
-                </label>
-                <input
-                  ref={emailInput}
-                  id="sign-in-email"
-                  className={styles.input}
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  inputMode="email"
-                  placeholder="you@example.com"
-                  required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-                <Button type="submit" variant="soft" block disabled={pending !== null}>
-                  {pending === "email" ? "Sending…" : "Email me a sign-in link"}
-                </Button>
-              </form>
+              {methods?.email && (
+                <form onSubmit={sendLink} className={styles.emailForm}>
+                  <label htmlFor="sign-in-email" className={styles.label}>
+                    Email
+                  </label>
+                  <input
+                    ref={emailInput}
+                    id="sign-in-email"
+                    className={styles.input}
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    placeholder="you@example.com"
+                    required
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                  <Button type="submit" variant="soft" block disabled={pending !== null}>
+                    {pending === "email" ? "Sending…" : "Email me a sign-in link"}
+                  </Button>
+                </form>
+              )}
 
-              <p className={styles.fine}>
-                Videos play from YouTube, so YouTube&apos;s own terms apply to playback.
-              </p>
+              <p className={styles.fine}>Videos play from YouTube, so YouTube&apos;s own terms apply to playback.</p>
             </>
           )}
         </div>
@@ -262,7 +300,11 @@ const EXAMPLE = {
   title: "Vibe coding an app like a senior engineer",
   meta: "GPT Astra + Opus 5.5 · 23 Oct 2026 · 8:21:23",
   duration: 30083,
-  section: { start: 8070, end: 8590, title: "Why serverless runs Postgres out of connections" },
+  section: {
+    start: 8070,
+    end: 8590,
+    title: "Why serverless runs Postgres out of connections",
+  },
 };
 
 const EXAMPLE_CUTS = [0, 1950, 3700, 5480, 6900, 8070, 8590, 10900, 14200, 18300, 24100, 30083];

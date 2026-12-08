@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { safeNext, signInHref } from "@/lib/auth";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { safeNext, signInHref, signInMethods } from "@/lib/auth";
 
 describe("safeNext", () => {
   it("keeps a path on this site", () => {
@@ -54,5 +54,33 @@ describe("signInHref", () => {
 
   it("never carries another site", () => {
     expect(signInHref("//evil.example")).toBe("/sign-in?next=%2F");
+  });
+});
+
+describe("signInMethods", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function answering(response: () => Response) {
+    const fetch = vi.fn(async () => response());
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it("reads which ways are on, without the session cookie", async () => {
+    const on = { github: false, google: true, email: true };
+    const fetch = answering(() => Response.json(on));
+    expect(await signInMethods()).toEqual(on);
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/auth\/methods$/), { credentials: "omit" });
+  });
+
+  it("is null when the api cannot say", async () => {
+    answering(() => Response.json({ error: "sign_in_unavailable" }, { status: 503 }));
+    expect(await signInMethods()).toBeNull();
+    answering(() => Response.json({ github: "yes" }));
+    expect(await signInMethods()).toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    expect(await signInMethods()).toBeNull();
   });
 });
