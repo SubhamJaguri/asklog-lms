@@ -118,6 +118,11 @@
   font-weight: 500;
 }
 
+.endError {
+  color: #f2b8a8;
+  font-size: 14px;
+}
+
 /* Heading */
 
 .title {
@@ -165,6 +170,19 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 24px;
+}
+
+.markError {
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.inlineRetry {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
 }
 
 .doneToggle {
@@ -335,6 +353,23 @@
 
 .lineTime:global(.t-mono) {
   font-weight: 400;
+}
+
+.plainTranscript,
+.noTranscript {
+  padding: 16px 22px 20px;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.plainTranscript {
+  max-height: 320px;
+  overflow-y: auto;
+  white-space: pre-line;
+}
+
+.noTranscript {
+  color: var(--text-2);
 }
 
 .follow {
@@ -633,6 +668,11 @@
 
   .transcript .cardHead {
     padding: 12px 14px;
+  }
+
+  .plainTranscript,
+  .noTranscript {
+    padding: 12px 14px 16px;
   }
 
   .lines {

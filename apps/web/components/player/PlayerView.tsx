@@ -49,9 +49,9 @@ export interface PlayerData {
 
 interface Props extends PlayerData {
   /** Marks the course lesson done or not; course lessons only. */
-  onDone?: (lessonId: string, done: boolean) => void;
+  onDone?: (lessonId: string, done: boolean) => Promise<boolean>;
   /** Where the learner is in a course lesson, in seconds from the start of the video. */
-  onPosition?: (lessonId: string, positionSeconds: number) => void;
+  onPosition?: (lessonId: string, positionSeconds: number) => Promise<boolean>;
 }
 
 /** What plays after this: the next lesson in the course, or the next section of the stream. */
@@ -117,7 +117,7 @@ function CourseBar({ course, place, stats }: { course: CourseDetail; place: Less
   return (
     <nav className={styles.courseBar} aria-label="Course">
       <div className={`container-wide ${styles.courseBarInner}`}>
-        <Link href={courseHref(course.slug)} className={styles.courseLink}>
+        <Link href={courseHref(course.slug)} className={`${styles.courseLink} hit`}>
           <Icon name="chevronLeft" size={16} strokeWidth={2} />
           <span className={styles.courseTitle}>{course.title}</span>
         </Link>
@@ -168,34 +168,54 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
   const video = lesson.kind === "section" ? lesson.section.video : lesson.video;
   const range = lessonRange(lesson);
   const done = course?.progress.done.includes(lesson.id) ?? false;
-  const saved =
-    startAt ?? (course?.progress.resume?.lessonId === lesson.id ? course.progress.resume.positionSeconds : undefined);
-  const [start] = useState(() => startTime(lesson, saved));
+  const saved = course?.progress.resume?.lessonId === lesson.id ? course.progress.resume.positionSeconds : undefined;
+  const [start] = useState(() => startTime(lesson, { shared: startAt, saved }));
   const [time, setTime] = useState(start);
   const [furthest, setFurthest] = useState(start);
   const [ended, setEnded] = useState(false);
   const [released, setReleased] = useState(false);
   const [countdown, setCountdown] = useState<number | undefined>(undefined);
   const [copied, setCopied] = useState(false);
+  /** Saving done or not done: `saving` while the api has not answered, `failed` when it refused. */
+  const [marking, setMarking] = useState<{ done: boolean; status: "saving" | "failed" } | undefined>();
   const embed = useRef<YouTubeEmbedHandle>(null);
+  // The last place the api has acknowledged, and whether a save is on its way.
   const lastSaved = useRef(start);
+  const saving = useRef(false);
 
   const handleTime = (seconds: number) => {
     setTime(seconds);
     setFurthest((f) => Math.max(f, seconds));
-    // Save the place every ten seconds of play, not on every tick.
-    if (Math.abs(seconds - lastSaved.current) >= 10) {
-      lastSaved.current = seconds;
-      if (range.end === null || seconds < range.end) onPosition?.(lesson.id, seconds);
-    }
+    // Save the place every ten seconds of play, one save at a time, so an older
+    // place never lands after a newer one; a failed save is tried again later.
+    if (!onPosition || saving.current || Math.abs(seconds - lastSaved.current) < 10) return;
+    if (range.end !== null && seconds >= range.end) return;
+    saving.current = true;
+    void onPosition(lesson.id, seconds).then((ok) => {
+      saving.current = false;
+      if (ok) lastSaved.current = seconds;
+    });
+  };
+
+  /** Marks the lesson done or not; true once the api has it. */
+  const mark = async (value: boolean): Promise<boolean> => {
+    if (!onDone) return false;
+    setMarking({ done: value, status: "saving" });
+    const ok = await onDone(lesson.id, value);
+    setMarking(ok ? undefined : { done: value, status: "failed" });
+    return ok;
+  };
+
+  /** Reaching the end counts as done; the next one plays only once that is saved. */
+  const finish = async () => {
+    if (course && !done && !(await mark(true))) return;
+    if (next) setCountdown(COUNTDOWN);
   };
 
   const handleEnded = () => {
     if (released) return;
     setEnded(true);
-    // Reaching the end of a course lesson counts as done.
-    if (course && !done) onDone?.(lesson.id, true);
-    if (next) setCountdown(COUNTDOWN);
+    void finish();
   };
 
   useEffect(() => {
@@ -255,7 +275,7 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
         // On phones the site header steps aside on /learn; a section on its own still needs a way back.
         <nav className={`${styles.courseBar} ${styles.narrowOnlyBlock}`} aria-label="Back">
           <div className={`container-wide ${styles.courseBarInner}`}>
-            <Link href="/" className={styles.courseLink}>
+            <Link href="/" className={`${styles.courseLink} hit`}>
               <Icon name="chevronLeft" size={16} strokeWidth={2} />
               <span className={styles.courseTitle}>Search</span>
             </Link>
@@ -274,7 +294,8 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                   youtubeId={video.externalId}
                   title={lesson.title}
                   start={start}
-                  end={isSection && !released ? (range.end ?? undefined) : undefined}
+                  from={isSection ? range.start : 0}
+                  to={isSection ? (range.end ?? undefined) : undefined}
                   onTime={handleTime}
                   onEnded={handleEnded}
                 />
@@ -285,10 +306,21 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                       {range.end !== null && ` · ${formatTimecode(range.end)}`}
                     </p>
                     <p className={styles.endTitle}>{next ? `Next: ${next.title}` : "That was the last one."}</p>
+                    {marking?.status === "failed" && (
+                      <p className={styles.endError} role="alert">
+                        Could not save that this lesson is done, so the next one waits.
+                      </p>
+                    )}
                     <div className={styles.endActions}>
-                      {next ? (
+                      {marking?.status === "failed" ? (
+                        <Button variant="amber" onClick={() => void finish()}>
+                          Try again
+                        </Button>
+                      ) : next ? (
                         <Button variant="amber" href={next.href}>
-                          Play next{countdown !== undefined && countdown > 0 ? ` in ${countdown}` : ""}
+                          {marking?.status === "saving"
+                            ? "Saving your progress…"
+                            : `Play next${countdown !== undefined && countdown > 0 ? ` in ${countdown}` : ""}`}
                         </Button>
                       ) : (
                         course && (
@@ -351,12 +383,19 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                       icon="check"
                       aria-pressed="true"
                       className={styles.doneToggle}
-                      onClick={() => onDone?.(lesson.id, false)}
+                      disabled={marking?.status === "saving"}
+                      onClick={() => void mark(false)}
                     >
                       Done · undo
                     </Button>
                   ) : (
-                    <Button variant="teal" icon="check" aria-pressed="false" onClick={() => onDone?.(lesson.id, true)}>
+                    <Button
+                      variant="teal"
+                      icon="check"
+                      aria-pressed="false"
+                      disabled={marking?.status === "saving"}
+                      onClick={() => void mark(true)}
+                    >
                       Mark done
                     </Button>
                   ))}
@@ -385,6 +424,14 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                   Watch on YouTube
                 </Button>
               </div>
+              {marking?.status === "failed" && !ended && (
+                <p className={styles.markError} role="alert">
+                  {marking.done ? "Could not mark this lesson done." : "Could not undo done."}{" "}
+                  <button type="button" className={`link hit ${styles.inlineRetry}`} onClick={() => void mark(marking.done)}>
+                    Try again
+                  </button>
+                </p>
+              )}
 
               {length !== null && segments.length > 0 && (
                 <section className={`${styles.card} ${styles.ribbonCard}`} aria-labelledby="ribbon-heading">
@@ -451,8 +498,8 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                 </section>
               )}
 
-              {section && section.transcript.length > 0 && (
-                <Transcript lines={section.transcript} time={time} onPlay={(seconds) => embed.current?.seekTo(seconds)} />
+              {section && (
+                <Transcript transcript={section.transcript} time={time} onPlay={(seconds) => embed.current?.seekTo(seconds)} />
               )}
         </div>
 

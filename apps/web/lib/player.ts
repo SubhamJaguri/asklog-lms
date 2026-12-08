@@ -56,14 +56,19 @@ export function lessonPlace(course: CourseDetail, lessonId: string): LessonPlace
 }
 
 /**
- * Where playback starts: the saved place if it is still inside the lesson,
- * otherwise its start. Both are seconds from the start of the video.
+ * Where playback starts, in seconds from the start of the video. A shared
+ * moment (`t` in a link) is where its sender was, kept but held inside the
+ * lesson. A saved place resumes while it is inside the lesson; within ten
+ * seconds of the end there is nothing left to resume, so it starts over.
  */
-export function startTime(lesson: PlayableLesson, savedPosition?: number): number {
+export function startTime(lesson: PlayableLesson, { shared, saved }: { shared?: number; saved?: number } = {}): number {
   const { start, end } = lessonRange(lesson);
-  if (savedPosition === undefined || savedPosition < start) return start;
-  // Within ten seconds of the end there is nothing left to resume.
-  return end === null || savedPosition < end - 10 ? savedPosition : start;
+  if (shared !== undefined) {
+    const last = end === null ? Infinity : Math.max(start, end - 1);
+    return Math.min(Math.max(shared, start), last);
+  }
+  if (saved === undefined || saved < start) return start;
+  return end === null || saved < end - 10 ? saved : start;
 }
 
 /** The section after `section` in its stream, if there is one. */

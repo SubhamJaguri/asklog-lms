@@ -70,14 +70,23 @@ describe("startTime", () => {
   it("resumes inside the section, or starts at its start", () => {
     // Positions are seconds from the start of the video, not of the lesson.
     expect(startTime(lesson)).toBe(startSeconds);
-    expect(startTime(lesson, startSeconds + 107)).toBe(startSeconds + 107);
+    expect(startTime(lesson, { saved: startSeconds + 107 })).toBe(startSeconds + 107);
     // Before the section, or too close to its end, to resume.
-    expect(startTime(lesson, 107)).toBe(startSeconds);
-    expect(startTime(lesson, endSeconds! - 5)).toBe(startSeconds);
+    expect(startTime(lesson, { saved: 107 })).toBe(startSeconds);
+    expect(startTime(lesson, { saved: endSeconds! - 5 })).toBe(startSeconds);
+  });
+
+  it("keeps a shared moment, held inside the lesson", () => {
+    // A link copied in the last seconds still opens there.
+    expect(startTime(lesson, { shared: endSeconds! - 5 })).toBe(endSeconds! - 5);
+    expect(startTime(lesson, { shared: -30 })).toBe(startSeconds);
+    expect(startTime(lesson, { shared: endSeconds! + 600 })).toBe(endSeconds! - 1);
+    // A shared moment wins over a saved place.
+    expect(startTime(lesson, { shared: startSeconds + 20, saved: startSeconds + 200 })).toBe(startSeconds + 20);
   });
 
   it("counts a whole video from zero", () => {
-    expect(startTime(playableLesson(0, 0), 162)).toBe(162);
+    expect(startTime(playableLesson(0, 0), { saved: 162 })).toBe(162);
   });
 });
 
@@ -86,7 +95,7 @@ describe("startTime without a known end", () => {
     const lesson = playableLesson(1, 2);
     if (lesson.kind !== "section") throw new Error("lesson 6 plays a section");
     const open = { ...lesson, section: { ...lesson.section, endSeconds: null, video: { ...lesson.section.video, durationSeconds: null } } };
-    expect(startTime(open, lesson.section.startSeconds + 5000)).toBe(lesson.section.startSeconds + 5000);
+    expect(startTime(open, { saved: lesson.section.startSeconds + 5000 })).toBe(lesson.section.startSeconds + 5000);
   });
 });
 

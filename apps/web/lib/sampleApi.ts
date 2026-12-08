@@ -185,6 +185,7 @@ export const sampleApi: Api = {
     return {
       ...found,
       summary: streamSummaries[id] ?? "",
+      chapters: [],
       sections: sections.filter((s) => s.video.id === id).map(stripLine),
     };
   },
@@ -196,7 +197,16 @@ export const sampleApi: Api = {
   courseProgress: async (slug) => lessonProgress[slug] ?? { done: [], resume: null },
   section: async (id) => {
     const found = sections.find((s) => s.id === id);
-    return found ? { ...stripLine(found), transcript: transcripts[id] ?? [] } : null;
+    if (!found) return null;
+    const stream = sections.filter((s) => s.video.id === found.video.id).sort((a, b) => a.startSeconds - b.startSeconds);
+    const at = stream.indexOf(found);
+    const lines = transcripts[id];
+    return {
+      ...stripLine(found),
+      transcript: lines?.length ? { kind: "lines", lines } : { kind: "none" },
+      previous: at > 0 ? stripLine(stream[at - 1]!) : null,
+      next: at < stream.length - 1 ? stripLine(stream[at + 1]!) : null,
+    };
   },
   // The sample learner's progress changes for the page's lifetime only.
   markLesson: async (lessonId, done) => {

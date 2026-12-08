@@ -115,6 +115,8 @@ export interface Stream extends Video {
 /** A stream with its sections, in order. */
 export interface StreamDetail extends Stream {
   summary: string;
+  /** Chapters from the video's YouTube description, in order. */
+  chapters: Chapter[];
   sections: Section[];
 }
 
@@ -264,7 +266,19 @@ export interface TranscriptLine {
   text: string;
 }
 
+/**
+ * A section's transcript: lines with times (each plays from its moment),
+ * plain text when no times are known, or none at all.
+ */
+export type SectionTranscript =
+  | { kind: "lines"; lines: TranscriptLine[] }
+  | { kind: "text"; text: string }
+  | { kind: "none" };
+
 /** A section with what the player shows under it. */
 export interface SectionDetail extends Section {
-  transcript: TranscriptLine[];
+  transcript: SectionTranscript;
+  /** The visible sections just before and after it in its stream. */
+  previous: Section | null;
+  next: Section | null;
 }
