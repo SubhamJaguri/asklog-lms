@@ -1,4 +1,4 @@
-# Written by deployment/promote.sh from main@434ce640d20ef04570422dc703e73a8274209244. Do not edit:
+# Written by deployment/promote.sh from main@f30aae9bc2747223d444563b450f6d4588f7f473. Do not edit:
 # change deployment/kubernetes/ on main instead. To roll back, follow
 # "Rolling back a bad release" in deployment/README.md on main.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -7,6 +7,6 @@ resources:
   - base
 images:
   - name: ghcr.io/asklog/asklog-lms-api
-    digest: sha256:4c632f26554811cc7ed53864404ed1eb89c84ef2fa6602c7a471b93b22880648
+    digest: sha256:502071c0382462feb3fc5351b2eba1d98f646d45dff98eff1c9cace3bf266a6d
   - name: ghcr.io/asklog/asklog-lms-web
-    digest: sha256:c30a3141554099ea3e2f0bcaaa2ef77f1efe23e26656c2a1f0cc967cffbba2e1
+    digest: sha256:c61ecfa8fe5c6940da5dffb02544806dabdcd278e6e501116083bc4a7cfadd60
