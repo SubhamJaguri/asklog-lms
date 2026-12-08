@@ -1,0 +1,31 @@
+meta {
+  name: position that lands late
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/progress/position
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{sessionCookie}}
+}
+
+body:json {
+  { "lessonId": "{{lessonId}}", "positionSeconds": 30, "seq": 1 }
+}
+
+tests {
+  // An older write than the one before (seq 1) is not applied; the answer is what is stored.
+  test("keeps the newer place", function () {
+    expect(res.status).to.equal(200);
+    if (res.body.status === "error") {
+      expect(res.body.errorCode).to.equal("UNAUTHENTICATED");
+      return;
+    }
+    expect(res.body.output).to.eql({ positionSeconds: 60, applied: false });
+  });
+}

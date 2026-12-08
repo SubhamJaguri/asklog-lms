@@ -26,21 +26,33 @@ export const courseProgressOutput = z.object({
 });
 export type CourseProgressOutput = z.infer<typeof courseProgressOutput>;
 
+/**
+ * The order of a learner's progress writes, as their client counts it:
+ * higher is newer. The api applies a write only when it is newer than the
+ * one that set what is stored, so a request that lands late never undoes a
+ * later one. A client counts it up from the time in microseconds.
+ */
+export const progressSeq = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
 /** `progress/mark`: marks a lesson done, or not done. */
-export const progressMarkInput = z.object({ lessonId: id, done: z.boolean() });
+export const progressMarkInput = z.object({ lessonId: id, done: z.boolean(), seq: progressSeq });
 export type ProgressMarkInput = z.infer<typeof progressMarkInput>;
 
-export const progressMarkOutput = z.object({ done: z.boolean() });
+/** What is stored after the write: `applied` is false when a newer write had already set it. */
+export const progressMarkOutput = z.object({ done: z.boolean(), applied: z.boolean() });
 export type ProgressMarkOutput = z.infer<typeof progressMarkOutput>;
 
 /** `progress/position`: where the learner is in a lesson, in seconds from its video's start (not the lesson's). */
 export const progressPositionInput = z.object({
   lessonId: id,
   positionSeconds: z.number().int().nonnegative().max(24 * 3600),
+  seq: progressSeq,
 });
 export type ProgressPositionInput = z.infer<typeof progressPositionInput>;
 
-export const progressPositionOutput = z.object({});
+/** The place stored after the write: `applied` is false when a newer write had already set it. */
+export const progressPositionOutput = z.object({ positionSeconds: z.number().int().nonnegative(), applied: z.boolean() });
+export type ProgressPositionOutput = z.infer<typeof progressPositionOutput>;
 
 /** `progress/watched`: ids of every section the learner has watched to the end. */
 export const progressWatchedInput = z.object({});

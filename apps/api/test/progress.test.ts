@@ -4,9 +4,10 @@ import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
-import { db } from "../src/db/client.js";
+import { db, type Db } from "../src/db/client.js";
 import { courseEnrollments, courseModules, courses, lessons, progress, sections, users, videos } from "../src/db/schema.js";
 import { functions } from "../src/functions/index.js";
+import { findPlayableLesson, saveLessonProgress } from "../src/functions/progress/store.js";
 import { useTestDatabase } from "./helpers/database.js";
 
 useTestDatabase();
@@ -51,11 +52,15 @@ beforeEach(async () => {
   await db().delete(courseEnrollments);
 });
 
-async function call(fn: string, data: unknown, user: string | null = "ana") {
+/** Writes in a test happen in the order they are written, as a client's would. */
+let seq = 1;
+
+async function call(fn: string, data: Record<string, unknown>, user: string | null = "ana") {
+  const write = fn === "progress/mark" || fn === "progress/position";
   const response = await fetch(`${base}/${fn}`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(user && { "x-test-user": user }) },
-    body: JSON.stringify(data),
+    body: JSON.stringify(write && !("seq" in data) ? { ...data, seq: seq++ } : data),
   });
   return response.json();
 }
@@ -96,13 +101,13 @@ describe("progress/course", () => {
 
 describe("progress/mark", () => {
   it("marks a section lesson and a course video done, and undoes it", async () => {
-    expect(await call("progress/mark", { lessonId: lesson[0], done: true })).toEqual(ok({ done: true }));
-    expect(await call("progress/mark", { lessonId: lesson[3], done: true })).toEqual(ok({ done: true }));
+    expect(await call("progress/mark", { lessonId: lesson[0], done: true })).toEqual(ok({ done: true, applied: true }));
+    expect(await call("progress/mark", { lessonId: lesson[3], done: true })).toEqual(ok({ done: true, applied: true }));
     expect(await call("progress/course", { slug: "ship-to-k3s" })).toMatchObject(
       ok({ done: [lesson[0], lesson[3]], resume: { lessonId: lesson[3], positionSeconds: 0 } }),
     );
 
-    expect(await call("progress/mark", { lessonId: lesson[0], done: false })).toEqual(ok({ done: false }));
+    expect(await call("progress/mark", { lessonId: lesson[0], done: false })).toEqual(ok({ done: false, applied: true }));
     expect((await call("progress/course", { slug: "ship-to-k3s" })).output.done).toEqual([lesson[3]]);
   });
 
@@ -165,7 +170,9 @@ describe("lessons that cannot be played", () => {
 
 describe("progress/position", () => {
   it("saves where to resume, in seconds into the video, without marking it done", async () => {
-    expect(await call("progress/position", { lessonId: lesson[2], positionSeconds: 8100 })).toEqual(ok({}));
+    expect(await call("progress/position", { lessonId: lesson[2], positionSeconds: 8100 })).toEqual(
+      ok({ positionSeconds: 8100, applied: true }),
+    );
     expect((await call("progress/course", { slug: "ship-to-k3s" })).output).toEqual({
       done: [],
       resume: { lessonId: lesson[2], positionSeconds: 8100 },
@@ -199,5 +206,56 @@ describe("progress/watched", () => {
       .where(eq(lessons.id, lesson[0]!));
     // The course video is not a section, so only the first lesson's section is listed.
     expect(await call("progress/watched", {})).toEqual(ok([section!.sectionId]));
+  });
+});
+
+describe("writes that land late", () => {
+  it("never let an older place, mark or resume lesson undo a newer one", async () => {
+    const [a, b] = [lesson[0], lesson[1]];
+    // The client asked in this order: a place in lesson a (10), then lesson b (11) as the one to resume.
+    expect(await call("progress/position", { lessonId: b, positionSeconds: 4500, seq: 11 })).toEqual(
+      ok({ positionSeconds: 4500, applied: true }),
+    );
+    // Lesson a's request lands after it: its place is kept (a different row), but Resume stays on b.
+    expect(await call("progress/position", { lessonId: a, positionSeconds: 1000, seq: 10 })).toEqual(
+      ok({ positionSeconds: 1000, applied: true }),
+    );
+    expect((await call("progress/course", { slug: "ship-to-k3s" })).output.resume).toEqual({ lessonId: b, positionSeconds: 4500 });
+
+    // An older place in the same lesson is refused, and the answer is the newer one.
+    expect(await call("progress/position", { lessonId: b, positionSeconds: 4400, seq: 9 })).toEqual(
+      ok({ positionSeconds: 4500, applied: false }),
+    );
+
+    // Done then not done, landing the other way round: not done stays.
+    await call("progress/mark", { lessonId: a, done: false, seq: 21 });
+    expect(await call("progress/mark", { lessonId: a, done: true, seq: 20 })).toEqual(ok({ done: false, applied: false }));
+    // A place does not undo a mark, nor a mark a place: each part has its own order.
+    expect(await call("progress/position", { lessonId: a, positionSeconds: 1100, seq: 22 })).toMatchObject(ok({ applied: true }));
+    expect((await call("progress/course", { slug: "ship-to-k3s" })).output).toEqual({
+      done: [],
+      resume: { lessonId: a, positionSeconds: 1100 },
+    });
+  });
+
+  it("keeps the newer write when the older one is still waiting on it", async () => {
+    const [a, b] = [lesson[0], lesson[1]];
+    const lessonB = (await findPlayableLesson(db(), b!))!;
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => (commit = resolve));
+    // The newer write (lesson b) has run but not committed: it holds the learner's course row.
+    const newer = db().transaction(async (tx) => {
+      await saveLessonProgress(tx as unknown as Db, "ana", lessonB, { positionSeconds: 4600, seq: 31 });
+      await held;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The older write (lesson a) arrives now and waits on that row.
+    const late = call("progress/position", { lessonId: a, positionSeconds: 900, seq: 30 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    commit();
+    await newer;
+    // Its own place is saved, but it does not move Resume back to lesson a.
+    expect(await late).toEqual(ok({ positionSeconds: 900, applied: true }));
+    expect((await call("progress/course", { slug: "ship-to-k3s" })).output.resume).toEqual({ lessonId: b, positionSeconds: 4600 });
   });
 });

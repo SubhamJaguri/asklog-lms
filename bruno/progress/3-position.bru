@@ -18,6 +18,12 @@ body:json {
   { "lessonId": "{{lessonId}}", "positionSeconds": 60 }
 }
 
+script:pre-request {
+  // Writes are ordered by the client's sequence number: the time in microseconds.
+  const body = req.getBody();
+  req.setBody({ ...body, seq: Date.now() * 1000 });
+}
+
 tests {
   // Signed out, every progress function asks for sign-in; signed in, it answers.
   test("saves the place", function () {
@@ -26,6 +32,6 @@ tests {
       expect(res.body.errorCode).to.equal("UNAUTHENTICATED");
       return;
     }
-    expect(res.body.output).to.eql({});
+    expect(res.body.output).to.eql({ positionSeconds: 60, applied: true });
   });
 }
