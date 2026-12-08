@@ -154,6 +154,11 @@ export const topicOutputSchema = z.object({
     lastCoveredAt: isoTime.nullable(),
   }),
   prerequisites: z.array(topicRefSchema),
+  /**
+   * Every visible video with a section on the topic, newest first, with how
+   * many of its sections are on the topic (`stats.videos` of them).
+   */
+  streams: z.array(videoSummarySchema.extend({ sectionCount: z.number() })),
   /** "Learn it in order": sections on the topic's ladder, first to last. */
   ladder: z.array(sectionSummarySchema),
   /** The topic's visible sections, newest video first: one page of them (`stats.sections` in all). */

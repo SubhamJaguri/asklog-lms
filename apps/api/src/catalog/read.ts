@@ -263,7 +263,7 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
     sql`exists (select 1 from ${sectionTopics} where ${sectionTopics.sectionId} = ${sections.id} and ${sectionTopics.topicId} = ${topic.id} and ${sectionTopics.status} = 'approved')`,
   );
 
-  const [parent, prerequisites, ladderRows, sectionRows, [stats], related, courseIds] = await Promise.all([
+  const [parent, prerequisites, ladderRows, sectionRows, [stats], related, courseIds, streamRows] = await Promise.all([
     topic.parentId
       ? db()
           .select({ slug: topics.slug, name: topics.name })
@@ -303,6 +303,14 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
       .innerJoin(courseModules, eq(courseModules.id, lessons.moduleId))
       .innerJoin(sectionTopics, and(eq(sectionTopics.sectionId, lessons.sectionId), eq(sectionTopics.topicId, topic.id)))
       .where(eq(sectionTopics.status, "approved")),
+    // Every stream behind the topic, not only those of the first page of sections.
+    db()
+      .select({ ...videoColumns, sectionCount: count() })
+      .from(sections)
+      .innerJoin(videos, eq(videos.id, sections.videoId))
+      .where(tagged)
+      .groupBy(videos.id)
+      .orderBy(sql`${videos.publishedAt} desc nulls last`, asc(videos.id)),
   ]);
 
   const [ladder, sectionList, courseList] = await Promise.all([
@@ -327,6 +335,7 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
       lastCoveredAt: iso(stats?.lastCoveredAt ?? null),
     },
     prerequisites,
+    streams: streamRows.map(({ sectionCount, ...video }) => ({ ...toVideo(video), sectionCount })),
     ladder,
     sections: sectionList,
     sectionsPage: {

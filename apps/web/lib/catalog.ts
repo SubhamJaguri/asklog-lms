@@ -30,7 +30,6 @@ import type {
   SearchResponse,
   Section,
   SectionDetail,
-  Stream,
   StreamDetail,
   TimeFilter,
   TopicDetail,
@@ -224,15 +223,6 @@ export function ladderStages(sections: Section[]): LadderStep[] {
 }
 
 /** The streams among a topic's sections, newest first, with how many of those sections each holds. */
-function streamsOf(sections: Section[]): Stream[] {
-  const byVideo = new Map<string, Stream>();
-  for (const s of sections) {
-    const known = byVideo.get(s.video.id);
-    byVideo.set(s.video.id, { ...s.video, sectionCount: (known?.sectionCount ?? 0) + 1 });
-  }
-  return [...byVideo.values()].sort((a, b) => newestFirst(a.publishedAt, b.publishedAt));
-}
-
 /** Where the page after this one starts, or null when there is none the api will serve. */
 export function nextOffset(page: Page, received: number): number | null {
   const next = page.offset + received;
@@ -252,7 +242,7 @@ export function toTopic(out: TopicOutput): TopicDetail {
     related: out.related,
     streamCount: out.stats.videos,
     lastCoveredAt: out.stats.lastCoveredAt,
-    streams: streamsOf(sections),
+    streams: out.streams.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount })),
     ladder: ladderStages(out.ladder.map(toSection)),
     sections,
     sectionsNextOffset: nextOffset(out.sectionsPage, out.sections.length),

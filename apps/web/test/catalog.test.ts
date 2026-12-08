@@ -65,21 +65,28 @@ describe("catalog answers for the pages", () => {
     expect(steps(7)).toEqual(["start", "build", "build", "build", "build", "deeper", "deeper"]);
   });
 
-  it("counts a topic's streams from its sections, newest first", () => {
+  it("takes a topic's streams from the api, beyond the page of sections", () => {
+    const old = wireSection("a", "old", "2026-10-01T00:00:00Z").video;
     const out: TopicOutput = {
       topic: { slug: "pg", name: "Postgres", description: null, aliases: [], category: null, parent: null },
-      stats: { sections: 3, videos: 2, totalSeconds: 180, lastCoveredAt: null },
+      stats: { sections: 30, videos: 2, totalSeconds: 180, lastCoveredAt: null },
       prerequisites: [],
+      // Only the first page of sections, all from one stream...
+      sections: [wireSection("b", "new", "2026-11-01T00:00:00Z")],
+      // ...while the topic has two.
+      streams: [
+        { ...wireSection("b", "new", "2026-11-01T00:00:00Z").video, sectionCount: 1 },
+        { ...old, sectionCount: 29 },
+      ],
       ladder: [],
-      sections: [wireSection("a", "old", "2026-10-01T00:00:00Z"), wireSection("b", "new", "2026-11-01T00:00:00Z"), wireSection("c", "old", "2026-10-01T00:00:00Z")],
-      sectionsPage: { limit: 50, offset: 0, hasMore: false },
+      sectionsPage: { limit: 1, offset: 0, hasMore: true },
       related: [],
       courses: [],
     };
     const topic = toTopic(out);
     expect(topic.streams.map((s) => [s.id, s.sectionCount])).toEqual([
       ["new", 1],
-      ["old", 2],
+      ["old", 29],
     ]);
     expect(topic.description).toBe("");
     expect(topic.category).toBeNull();

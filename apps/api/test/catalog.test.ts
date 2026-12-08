@@ -16,14 +16,14 @@ import type {
   VideoOutput,
   VideosOutput,
 } from "@asklog-lms/contracts";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
 import { getSection, resetStats } from "../src/catalog/read.js";
 import { resetBudgets } from "../src/core/budget.js";
 import { db } from "../src/db/client.js";
-import { sections, videos } from "../src/db/schema.js";
+import { sectionTopics, sections, topics, videos } from "../src/db/schema.js";
 import { functions } from "../src/functions/index.js";
 import { useTestDatabase } from "./helpers/database.js";
 
@@ -186,6 +186,24 @@ describe("catalog/topics and catalog/topic", () => {
       "Installing k3s on an arm64 server",
       "Argo CD sync: pulling the deploy branch",
     ]);
+  });
+
+  it("lists every stream behind a topic, beyond the page of sections, newest first", async () => {
+    // Tag a section of a second stream with the topic for this test.
+    const [clients] = await db().select({ id: sections.id }).from(sections).where(eq(sections.title, '"Too many clients" under a load test'));
+    const [kubernetes] = await db().select({ id: topics.id }).from(topics).where(eq(topics.slug, "kubernetes"));
+    await db().insert(sectionTopics).values({ sectionId: clients!.id, topicId: kubernetes!.id, status: "approved" });
+    try {
+      const out = await ok<TopicOutput>("topic", { slug: "kubernetes", limit: 1 });
+      expect(out.sections).toHaveLength(1);
+      expect(out.streams.map((v) => [v.externalId, v.sectionCount])).toEqual([
+        ["sample00002", 1],
+        ["sample00001", 2],
+      ]);
+      expect(out.streams).toHaveLength(out.stats.videos);
+    } finally {
+      await db().delete(sectionTopics).where(and(eq(sectionTopics.sectionId, clients!.id), eq(sectionTopics.topicId, kubernetes!.id)));
+    }
   });
 
   it("does not show a proposed topic, or one that does not exist", async () => {
