@@ -124,6 +124,41 @@ describe("api client", () => {
     const streams = await api.streams({ limit: 5 });
     expect(streams).toEqual([expect.objectContaining({ externalId: "yXexD_tbW-c", sectionCount: 12, durationSeconds: 18875 })]);
     expect(JSON.parse(fetch.mock.calls[1]![1].body as string)).toEqual({ kind: "live", limit: 5 });
+    await api.streams({ limit: 50, offset: 6 });
+    expect(JSON.parse(fetch.mock.calls[2]![1].body as string)).toEqual({ kind: "live", limit: 50, offset: 6 });
+  });
+
+  it("reads a further page of a topic's sections, and where the next starts", async () => {
+    const section = {
+      id: "s51",
+      title: "Older section",
+      summary: null,
+      level: null,
+      startSeconds: 60,
+      endSeconds: 120,
+      isPick: false,
+      video: { id: "v9", externalId: "abcdefghijk", kind: "live", title: "Old stream", publishedAt: "2026-10-01T12:00:00.000Z", durationSeconds: 3600, thumbnailUrl: null },
+      topics: [],
+    };
+    const { api, fetch } = await withApi((_url, init) => {
+      const { offset } = JSON.parse(init.body as string) as { offset: number };
+      return {
+        status: "ok",
+        output: {
+          topic: { slug: "postgres", name: "Postgres", description: null, aliases: [], category: null, parent: null },
+          stats: { sections: 101, videos: 9, totalSeconds: 9000, lastCoveredAt: null },
+          prerequisites: [],
+          ladder: [],
+          sections: [section],
+          sectionsPage: { limit: 50, offset, hasMore: offset < 100 },
+          related: [],
+          courses: [],
+        },
+      };
+    });
+    expect(await api.topicSections("postgres", 50)).toEqual({ sections: [expect.objectContaining({ id: "s51" })], nextOffset: 51 });
+    expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toEqual({ slug: "postgres", limit: 50, offset: 50 });
+    expect((await api.topicSections("postgres", 100)).nextOffset).toBeNull();
   });
 
   it("reads NOT_FOUND as no record", async () => {

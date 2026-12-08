@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PAGE_OFFSET_MAX, PAGE_SIZE_MAX } from "@asklog-lms/contracts";
 import { formatDate, formatLength, formatRange, formatTimecode, formatCount, plural } from "@asklog-lms/design";
 import { SectionHeading } from "@/components/site/SectionHeading";
 import { Button } from "@/components/ui/Button";
@@ -30,16 +31,35 @@ interface HomeData {
   categories: Category[];
 }
 
+const RECENT = 6;
+
+/**
+ * The newest stream that has sections, looking past `recent` a page at a time when none of
+ * them does yet: one still waiting for its transcript would show an empty ribbon.
+ */
+async function newestWithSections(recent: Stream[]): Promise<Stream | undefined> {
+  const found = recent.find((s) => s.sectionCount > 0);
+  if (found || recent.length < RECENT) return found;
+  for (let offset = recent.length; offset <= PAGE_OFFSET_MAX; ) {
+    const page = await api.streams({ limit: PAGE_SIZE_MAX, offset });
+    const hit = page.find((s) => s.sectionCount > 0);
+    if (hit || page.length < PAGE_SIZE_MAX) return hit;
+    offset += page.length;
+  }
+  return undefined;
+}
+
 async function loadHome(): Promise<HomeData> {
   const [overview, courses, progress, recent, categories] = await Promise.all([
     api.overview(),
     api.courses(),
     api.progress(),
-    api.streams({ limit: 5 }),
+    api.streams({ limit: RECENT }),
     api.categories(),
   ]);
-  const latest = recent[0] ? await api.stream(recent[0].id) : null;
-  return { overview, courses, progress, latest, recent: recent.slice(1, 5), categories };
+  const newest = await newestWithSections(recent);
+  const latest = newest ? await api.stream(newest.id) : null;
+  return { overview, courses, progress, latest, recent: recent.filter((s) => s.id !== newest?.id).slice(0, 4), categories };
 }
 
 /** Search first; then the course in progress, courses, the newest stream, recent streams and topics. */
@@ -92,28 +112,30 @@ export function Home() {
 
         {data && (
           <>
-            <section className={styles.block} aria-labelledby="courses">
-              <SectionHeading
-                id="courses"
-                title="Courses"
-                aside={
-                  <Link href="/courses" className="link">
-                    <span className={styles.wide}>All courses</span>
-                    <span className={styles.narrow}>All</span>
-                  </Link>
-                }
-              />
-              <ul className={styles.courses}>
-                {data.courses.map((course) => (
-                  <li key={course.slug}>
-                    <CourseCard
-                      course={courseCard(course, data.progress.find((p) => p.slug === course.slug))}
-                      href={courseHref(course.slug)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
+            {data.courses.length > 0 && (
+              <section className={styles.block} aria-labelledby="courses">
+                <SectionHeading
+                  id="courses"
+                  title="Courses"
+                  aside={
+                    <Link href="/courses" className="link">
+                      <span className={styles.wide}>All courses</span>
+                      <span className={styles.narrow}>All</span>
+                    </Link>
+                  }
+                />
+                <ul className={styles.courses}>
+                  {data.courses.map((course) => (
+                    <li key={course.slug}>
+                      <CourseCard
+                        course={courseCard(course, data.progress.find((p) => p.slug === course.slug))}
+                        href={courseHref(course.slug)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             {data.latest && <JustIndexed stream={data.latest} />}
 
@@ -157,7 +179,7 @@ export function Home() {
                   </Link>
                 }
               />
-              <ul className={styles.categories}>
+              <ul className={`${styles.categories} ${data.categories.length === 1 ? styles.single : ""}`}>
                 {data.categories.map((c) => (
                   <li key={c.slug} className={styles.category}>
                     <div className={styles.categoryHead}>
@@ -250,23 +272,36 @@ function Continue({ courses, progress }: { courses: CourseSummary[]; progress: C
 
 /** Signed out, or no course started yet. */
 function FirstVisit({ course }: { course?: CourseSummary }) {
+  if (!course) {
+    // No course published yet: point at what there is.
+    return (
+      <div className={styles.card}>
+        <p className={`${styles.eyebrow} t-eyebrow`}>Start somewhere</p>
+        <h2 className={`${styles.firstTitle} t-h3`}>New here? Search, or browse by topic.</h2>
+        <p className="t-small c-2">
+          Search drops you on the exact minute a topic is taught. Every topic lines its sections up, newest first.
+        </p>
+        <Link href="/topics" className={`${styles.allCourses} link`}>
+          Browse all topics
+        </Link>
+      </div>
+    );
+  }
   return (
     <div className={styles.card}>
       <p className={`${styles.eyebrow} t-eyebrow`}>Start somewhere</p>
       <h2 className={`${styles.firstTitle} t-h3`}>New here? Pick a course, or just search.</h2>
       <p className="t-small c-2">Courses keep your place across streams. Search drops you on the exact minute. Both are free.</p>
-      {course && (
-        <MaybeLink href={courseHref(course.slug)} className={styles.firstCourse}>
-          <VideoThumb youtubeId={course.coverVideoId} src={course.coverUrl} size="md" className={styles.firstThumb} />
-          <span>
-            <span className={styles.firstCourseTitle}>{course.title}</span>
-            <span className="t-mono c-2">
-              {course.lessonCount} lessons
-              {course.durationSeconds !== null && ` · ${formatLength(course.durationSeconds)}`}
-            </span>
+      <MaybeLink href={courseHref(course.slug)} className={styles.firstCourse}>
+        <VideoThumb youtubeId={course.coverVideoId} src={course.coverUrl} size="md" className={styles.firstThumb} />
+        <span>
+          <span className={styles.firstCourseTitle}>{course.title}</span>
+          <span className="t-mono c-2">
+            {course.lessonCount} lessons
+            {course.durationSeconds !== null && ` · ${formatLength(course.durationSeconds)}`}
           </span>
-        </MaybeLink>
-      )}
+        </span>
+      </MaybeLink>
       <Link href="/courses" className={`${styles.allCourses} link`}>
         See all courses
       </Link>

@@ -171,8 +171,17 @@ export interface TopicDetail extends TopicSummary {
   lastCoveredAt: string | null;
   streams: Stream[];
   ladder: LadderStep[];
+  /** The first page of the topic's sections, newest stream first (`sectionCount` in all). */
   sections: Section[];
+  /** Where the next page of `sections` starts (`Api.topicSections`), or null when they are all here. */
+  sectionsNextOffset: number | null;
   courses: CourseSummary[];
+}
+
+/** A further page of a topic's sections. */
+export interface SectionPage {
+  sections: Section[];
+  nextOffset: number | null;
 }
 
 /** A chapter from a video's YouTube description. */

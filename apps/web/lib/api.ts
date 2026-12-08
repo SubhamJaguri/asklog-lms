@@ -26,11 +26,13 @@ import {
   type VideosOutput,
 } from "@asklog-lms/contracts";
 import {
+  nextOffset,
   refineHits,
   searchResponse,
   toCategories,
   toCourse,
   toCourseDetail,
+  toSection,
   toStream,
   toTopic,
   toVideo,
@@ -48,6 +50,7 @@ import type {
   SearchQuery,
   SearchHit,
   SearchResponse,
+  SectionPage,
   Stream,
   StreamDetail,
   TopicDetail,
@@ -64,8 +67,11 @@ export interface Api {
   overview(): Promise<Overview>;
   categories(): Promise<Category[]>;
   topic(slug: string): Promise<TopicDetail | null>;
+  /** A topic's sections from `offset` (the previous page's `nextOffset`). */
+  topicSections(slug: string, offset: number): Promise<SectionPage>;
   courses(): Promise<CourseSummary[]>;
-  streams(options: { limit: number }): Promise<Stream[]>;
+  /** Live streams, newest first; a page shorter than `limit` is the last. */
+  streams(options: { limit: number; offset?: number }): Promise<Stream[]>;
   stream(id: string): Promise<StreamDetail | null>;
   /** Matches for the query, from `offset` in the ranked list (the previous answer's `nextOffset`). */
   search(query: SearchQuery, offset?: number): Promise<SearchResponse>;
@@ -136,14 +142,22 @@ async function mine<T>(fn: string, empty: T, input: object = {}): Promise<T> {
 
 const rpcApi: Api = {
   overview: () => call<StatsOutput>("catalog/stats"),
-  streams: async ({ limit }) => {
-    const out = await call<VideosOutput>("catalog/videos", { kind: "live", limit } satisfies VideosInput);
+  streams: async ({ limit, offset }) => {
+    const out = await call<VideosOutput>("catalog/videos", {
+      kind: "live",
+      limit,
+      ...(offset !== undefined && { offset }),
+    } satisfies VideosInput);
     return out.videos.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount }));
   },
   categories: async () => toCategories(await call<TopicsOutput>("catalog/topics")),
   topic: async (slug) => {
     const out = await maybe<TopicOutput>("catalog/topic", { slug, limit: PAGE_SIZE_MAX } satisfies TopicInput);
     return out && toTopic(out);
+  },
+  topicSections: async (slug, offset) => {
+    const out = await call<TopicOutput>("catalog/topic", { slug, limit: PAGE_SIZE_MAX, offset } satisfies TopicInput);
+    return { sections: out.sections.map(toSection), nextOffset: nextOffset(out.sectionsPage, out.sections.length) };
   },
   courses: async () => (await call<CoursesOutput>("catalog/courses")).courses.map(toCourse),
   stream: async (id) => {

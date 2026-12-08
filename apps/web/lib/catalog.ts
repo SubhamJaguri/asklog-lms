@@ -3,6 +3,7 @@
  * pages draw (lib/types.ts). Anything the api does not send yet (a section
  * count per stream, the course's modules) is left out rather than invented.
  */
+import { PAGE_OFFSET_MAX, type Page } from "@asklog-lms/contracts";
 import type {
   CourseOutput,
   CourseSummary as CatalogCourse,
@@ -176,8 +177,13 @@ export function searchResponse(query: SearchQuery, found: SearchHit[], nextOffse
 
 /** The group for public topics not filed under a category yet, last in the list. */
 export const OTHER_CATEGORY = { slug: "uncategorized", name: "Other topics" } as const;
+/** The one group when no topic is filed under a category yet: "other" than nothing reads wrong. */
+export const ALL_CATEGORY = { slug: "all", name: "All topics" } as const;
 
-/** Categories in the streamer's order, each with its topics by name; uncategorized topics go under "Other topics". */
+/**
+ * Categories in the streamer's order, each with its topics by name; uncategorized topics go under
+ * "Other topics", or under "All topics" when none is filed yet.
+ */
 export function toCategories(out: TopicsOutput): Category[] {
   const known = new Set(out.categories.map((c) => c.slug));
   const ref = ({ slug, name }: { slug: string; name: string }) => ({ slug, name });
@@ -189,7 +195,8 @@ export function toCategories(out: TopicsOutput): Category[] {
       topics: out.topics.filter((t) => t.category?.slug === c.slug).map(ref),
     }));
   const other = out.topics.filter((t) => !t.category || !known.has(t.category.slug)).map(ref);
-  return [...filed, { ...OTHER_CATEGORY, topics: other }].filter((c) => c.topics.length > 0);
+  const anyFiled = filed.some((c) => c.topics.length > 0);
+  return [...filed, { ...(anyFiled ? OTHER_CATEGORY : ALL_CATEGORY), topics: other }].filter((c) => c.topics.length > 0);
 }
 
 /**
@@ -214,6 +221,12 @@ function streamsOf(sections: Section[]): Stream[] {
   return [...byVideo.values()].sort((a, b) => newestFirst(a.publishedAt, b.publishedAt));
 }
 
+/** Where the page after this one starts, or null when there is none the api will serve. */
+export function nextOffset(page: Page, received: number): number | null {
+  const next = page.offset + received;
+  return page.hasMore && received > 0 && next <= PAGE_OFFSET_MAX ? next : null;
+}
+
 export function toTopic(out: TopicOutput): TopicDetail {
   const sections = out.sections.map(toSection);
   return {
@@ -230,6 +243,7 @@ export function toTopic(out: TopicOutput): TopicDetail {
     streams: streamsOf(sections),
     ladder: ladderStages(out.ladder.map(toSection)),
     sections,
+    sectionsNextOffset: nextOffset(out.sectionsPage, out.sections.length),
     courses: out.courses.map(toCourse),
   };
 }

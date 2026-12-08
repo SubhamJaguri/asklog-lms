@@ -296,6 +296,11 @@
   gap: 16px;
 }
 
+/* One group (no categories yet) takes the full width at every size. */
+.categories.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .category {
   position: relative;
   padding: 20px 20px 22px;
