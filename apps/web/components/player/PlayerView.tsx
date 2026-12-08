@@ -198,9 +198,14 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
   /** Marks the lesson done or not; true once the api has it. */
   // The latest Mark done or Undo still saving, and what it asked for.
   const pendingMark = useRef<{ done: boolean; saved: Promise<boolean> } | null>(null);
+  // What the learner last asked for: an Undo at any point keeps them here.
+  const lastAsked = useRef<boolean | null>(null);
 
   const mark = async (value: boolean): Promise<boolean> => {
     if (!onDone) return false;
+    // An Undo keeps the learner on this lesson: whatever was counting down to the next stops.
+    if (!value) setCountdown(undefined);
+    lastAsked.current = value;
     setMarking({ done: value, status: "saving" });
     const entry = { done: value, saved: onDone(lesson.id, value) };
     pendingMark.current = entry;
@@ -222,7 +227,7 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
     } else if (course && !done && !(await mark(true))) {
       return;
     }
-    if (next && !staying.current) setCountdown(COUNTDOWN);
+    if (next && !staying.current && lastAsked.current !== false) setCountdown(COUNTDOWN);
   };
 
   const handleEnded = () => {
@@ -322,12 +327,15 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                     <p className={styles.endTitle}>{next ? `Next: ${next.title}` : "That was the last one."}</p>
                     {marking?.status === "failed" && (
                       <p className={styles.endError} role="alert">
-                        Could not save that this lesson is done, so the next one waits.
+                        {marking.done
+                          ? "Could not save that this lesson is done, so the next one waits."
+                          : "Could not undo done. The lesson stays done until that is saved."}
                       </p>
                     )}
                     <div className={styles.endActions}>
                       {marking?.status === "failed" ? (
-                        <Button variant="amber" onClick={() => void finish()}>
+                        // Tries the same thing again: done goes on to the next lesson, an Undo stays here.
+                        <Button variant="amber" onClick={() => void (marking.done ? finish() : mark(false))}>
                           Try again
                         </Button>
                       ) : marking?.status === "saving" ? (

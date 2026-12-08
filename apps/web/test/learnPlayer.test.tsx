@@ -287,5 +287,50 @@ describe("Learn, a course lesson", () => {
     expect(screen.queryByText(/Play next in/)).toBeNull();
     expect(screen.getByText(/Could not save that this lesson is done/)).toBeTruthy();
   });
+
+  it("stops the countdown when the learner presses Undo", async () => {
+    session.current = learnerA;
+    const mark = vi.spyOn(api, "markLesson").mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await open(lesson6);
+    act(() => FakePlayer.last().emit(STATE.PAUSED, LESSON_END));
+    await act(async () => undefined);
+    expect(screen.getByText("Play next in 3")).toBeTruthy();
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => screen.getByRole("button", { name: /Done · undo/ }).click());
+      act(() => vi.advanceTimersByTime(5000));
+      expect(mark).toHaveBeenLastCalledWith("lesson-6", false);
+      expect(router.push).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Play next in/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries the failed Undo again, and stays on the lesson", async () => {
+    session.current = learnerA;
+    const undo = later<boolean>();
+    const mark = vi.spyOn(api, "markLesson").mockReturnValueOnce(undo.promise).mockResolvedValueOnce(false);
+    await open("/learn?course=postgres-in-production&lesson=lesson-5");
+    act(() => screen.getByRole("button", { name: /Done · undo/ }).click());
+    act(() => FakePlayer.last().emit(STATE.PAUSED, 99_999));
+    await act(async () => undo.fail(new Error("down")));
+    expect(screen.getByRole("alert").textContent).toContain("Could not undo done.");
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => screen.getByRole("button", { name: "Try again" }).click());
+      act(() => vi.advanceTimersByTime(5000));
+      expect(mark.mock.calls).toEqual([
+        ["lesson-5", false],
+        ["lesson-5", false],
+      ]);
+      expect(router.push).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Play next in/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
