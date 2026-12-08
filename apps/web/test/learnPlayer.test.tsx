@@ -1,7 +1,9 @@
 import { act, render, screen, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Learn } from "@/components/Learn";
 import { api } from "@/lib/api";
+import { resetProgressWriters } from "@/lib/progressWriter";
 import type { ViewerState } from "@/lib/viewer";
 import { loadYouTube } from "@/lib/youtube";
 import { router } from "./helpers/navigation";
@@ -28,6 +30,7 @@ function later<T>() {
 }
 
 beforeEach(() => {
+  resetProgressWriters();
   FakePlayer.made = [];
   vi.mocked(loadYouTube).mockResolvedValue(fakeYT);
   router.push.mockClear();
@@ -194,4 +197,61 @@ describe("Learn, a course lesson", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps the order when the learner leaves the player and comes back", async () => {
+    session.current = learnerA;
+    const first = later<void>();
+    vi.spyOn(api, "saveLessonPosition").mockReturnValueOnce(first.promise);
+    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    const page = await open(lesson6);
+    act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
+    await act(async () => undefined);
+    page.unmount();
+
+    await open("/learn?course=postgres-in-production&lesson=lesson-7");
+    act(() => screen.getByRole("button", { name: "Mark done" }).click());
+    await act(async () => undefined);
+    // Lesson 6's place is still on its way: lesson 7's mark waits for it.
+    expect(mark).not.toHaveBeenCalled();
+    await act(async () => first.settle());
+    expect(mark).toHaveBeenCalledWith("lesson-7", true);
+  });
+
+  it("saves in Strict Mode, where effects run twice", async () => {
+    session.current = learnerA;
+    const mark = vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    const save = vi.spyOn(api, "saveLessonPosition").mockResolvedValue(undefined);
+    window.history.replaceState(null, "", lesson6);
+    render(
+      <StrictMode>
+        <Learn />
+      </StrictMode>,
+    );
+    await screen.findByRole("heading", { level: 1 });
+    await act(async () => undefined);
+    act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
+    await act(async () => screen.getByRole("button", { name: "Mark done" }).click());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(mark).toHaveBeenCalledWith("lesson-6", true);
+    expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("6 / 13 done");
+  });
+
+  it("shows a fresh load's progress, not an earlier change, after coming back to a lesson", async () => {
+    session.current = learnerA;
+    vi.spyOn(api, "markLesson").mockResolvedValue(undefined);
+    const page = await open(lesson6);
+    await act(async () => screen.getByRole("button", { name: "Mark done" }).click());
+    expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("6 / 13 done");
+
+    window.history.replaceState(null, "", "/learn?course=postgres-in-production&lesson=lesson-7");
+    page.rerender(<Learn />);
+    await screen.findByRole("heading", { level: 1, name: /RLS or your own RBAC/ });
+    vi.spyOn(api, "courseProgress").mockResolvedValue({ done: [1, 2, 3, 4, 5, 6, 7].map((n) => `lesson-${n}`), resume: null });
+    window.history.replaceState(null, "", lesson6);
+    page.rerender(<Learn />);
+    await screen.findByRole("heading", { level: 1, name: /Too many clients/ });
+    await act(async () => undefined);
+    expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("7 / 13 done");
+  });
 });
+

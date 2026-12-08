@@ -1,14 +1,14 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PlayerView, type PlayerData } from "@/components/player/PlayerView";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { api } from "@/lib/api";
 import { signInHref } from "@/lib/auth";
 import { lessonsOf } from "@/lib/course";
-import { progressWriter } from "@/lib/progressWriter";
+import { progressWriterFor } from "@/lib/progressWriter";
 import { courseHref, lessonHref } from "@/lib/links";
 import type { Lesson, Section, SectionDetail } from "@/lib/types";
 import { useLoad, type Loaded } from "@/lib/useLoad";
@@ -148,18 +148,19 @@ export function Learn() {
     related: extra?.related,
     watched: extra?.watched ?? ready.data.watched,
   };
-  // Progress as the learner changes it here, over what the page loaded. It
-  // belongs to one learner in one lesson: an answer that comes back after the
-  // learner, course or lesson changed is dropped.
+  // Progress as the learner changes it here, over one load of the lesson. It
+  // belongs to that learner, lesson and load: an answer that comes back after
+  // any of them changed is dropped, and a fresh load starts from the api's answer.
   const playing = `${viewerId ?? ""}/${slug ?? ""}/${lessonId ?? sectionId ?? ""}`;
-  const current = useRef(playing);
-  current.current = playing;
-  const [changed, setChanged] = useState<{ key: string; course: NonNullable<PlayerData["course"]> }>();
-  const course = changed?.key === playing ? changed.course : data?.course;
+  const base = ready?.data;
+  const current = useRef({ playing, base });
+  current.current = { playing, base };
+  const [changed, setChanged] = useState<{ playing: string; base: PlayerData; course: NonNullable<PlayerData["course"]> }>();
+  const course = changed && changed.playing === playing && changed.base === base ? changed.course : data?.course;
 
-  // Writes for this learner in this course, one at a time; a new learner or course starts afresh.
-  const writer = useMemo(() => progressWriter(api), [viewerId, slug]);
-  useEffect(() => () => writer.close(), [writer]);
+  // The learner's one writer for the page's lifetime: never closed on unmount,
+  // so a save still on its way stays ahead of the next player's.
+  const writer = viewerId ? progressWriterFor(viewerId) : null;
 
   const title = ready?.data.lesson.title;
   useEffect(() => {
@@ -223,14 +224,15 @@ export function Learn() {
 
   const playable = data!;
   const onDone = async (id: string, done: boolean): Promise<boolean> => {
-    if (!course) return false;
-    const key = current.current;
+    if (!course || !writer) return false;
+    const at = current.current;
     if (!(await writer.mark(id, done))) return false;
-    if (current.current !== key) return true;
+    if (!at.base || current.current.playing !== at.playing || current.current.base !== at.base) return true;
+    const load = at.base;
     setChanged((previous) => {
-      const base = previous?.key === key ? previous.course : course;
-      const rest = base.progress.done.filter((d) => d !== id);
-      return { key, course: { ...base, progress: { ...base.progress, done: done ? [...rest, id] : rest } } };
+      const from = previous && previous.playing === at.playing && previous.base === load ? previous.course : course;
+      const rest = from.progress.done.filter((d) => d !== id);
+      return { playing: at.playing, base: load, course: { ...from, progress: { ...from.progress, done: done ? [...rest, id] : rest } } };
     });
     return true;
   };
@@ -243,7 +245,7 @@ export function Learn() {
         course={course}
         onDone={onDone}
         // Only a course lesson has a place to save, and only for its learner.
-        onPosition={playable.course ? writer.position : undefined}
+        onPosition={playable.course && writer ? writer.position : undefined}
       />
     </main>
   );

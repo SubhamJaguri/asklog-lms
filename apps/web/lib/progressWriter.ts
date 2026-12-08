@@ -1,9 +1,10 @@
-// The learner's progress writes for one course: one request at a time, in
-// the order they were asked for, and none started after the learner or the
-// course changes. Every write moves the course's resume point, so a late
-// answer from an earlier write must never land after a newer one.
+// The learner's progress writes: one request at a time, in the order they
+// were asked for. Every write moves a course's resume point, so a late answer
+// from an earlier write must never land after a newer one, across lessons,
+// player mounts and visits to the course. There is one writer per learner for
+// the page's lifetime; a different learner closes the one before.
 
-import type { Api } from "./api";
+import { api, type Api } from "./api";
 
 export interface ProgressWriter {
   /**
@@ -12,9 +13,9 @@ export interface ProgressWriter {
    * once that place (or a newer one) is saved, false when it failed or was dropped.
    */
   position(lessonId: string, seconds: number): Promise<boolean>;
-  /** Marks a lesson done or not, after every write before it. Resolves true once saved. */
+  /** Marks a lesson done or not, after every write before it, and before every write after it. Resolves true once saved. */
   mark(lessonId: string, done: boolean): Promise<boolean>;
-  /** Drops the writes that have not started; the learner or course changed. */
+  /** Drops the writes that have not started; the learner changed. */
   close(): void;
 }
 
@@ -54,6 +55,9 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
       return entry.saved;
     },
     mark(lessonId, done) {
+      // A mark is a barrier: a place asked for after it queues behind it,
+      // rather than joining a place queued before it.
+      waiting = undefined;
       return run(() => target.markLesson(lessonId, done));
     },
     close() {
@@ -61,4 +65,26 @@ export function progressWriter(target: Pick<Api, "saveLessonPosition" | "markLes
       waiting = undefined;
     },
   };
+}
+
+let current: { learner: string; writer: ProgressWriter } | undefined;
+
+/**
+ * The writer for `learner`, the same one for as long as they stay signed in,
+ * so a write still on its way always goes before the next player's. A new
+ * learner closes the previous writer: nothing queued for them is sent with
+ * the new session.
+ */
+export function progressWriterFor(learner: string, target: Pick<Api, "saveLessonPosition" | "markLesson"> = api): ProgressWriter {
+  if (current?.learner !== learner) {
+    current?.writer.close();
+    current = { learner, writer: progressWriter(target) };
+  }
+  return current.writer;
+}
+
+/** Forgets the current writer. For tests. */
+export function resetProgressWriters(): void {
+  current?.writer.close();
+  current = undefined;
 }

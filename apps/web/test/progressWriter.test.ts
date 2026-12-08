@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { progressWriter } from "@/lib/progressWriter";
+import { progressWriter, progressWriterFor, resetProgressWriters } from "@/lib/progressWriter";
 
 /** An api whose requests the test answers one by one. */
 function slowApi() {
@@ -73,4 +73,46 @@ describe("progressWriter", () => {
     expect(await dropped).toBe(false);
     expect(calls).toHaveLength(1);
   });
+
+  it("keeps a mark between the places around it", async () => {
+    const { api, calls } = slowApi();
+    const writer = progressWriter(api);
+    void writer.position("lesson-6", 10);
+    await flush();
+    void writer.position("lesson-6", 20);
+    void writer.mark("lesson-6", true);
+    void writer.position("lesson-7", 5);
+    for (let i = 0; i < 4; i++) {
+      await flush();
+      calls[i]?.settle();
+    }
+    await flush();
+    expect(calls.map((c) => c.what)).toEqual([
+      "position lesson-6 10",
+      "position lesson-6 20",
+      "mark lesson-6 true",
+      "position lesson-7 5",
+    ]);
+  });
 });
+
+describe("progressWriterFor", () => {
+  it("keeps one writer per learner, and closes it for the next learner", async () => {
+    resetProgressWriters();
+    const { api, calls } = slowApi();
+    const a = progressWriterFor("a", api);
+    expect(progressWriterFor("a", api)).toBe(a);
+    void a.position("lesson-1", 10);
+    const queued = a.mark("lesson-1", true);
+    await flush();
+
+    const b = progressWriterFor("b", api);
+    expect(b).not.toBe(a);
+    calls[0]!.settle();
+    // What was queued for learner a is never sent with learner b's session.
+    expect(await queued).toBe(false);
+    expect(calls).toHaveLength(1);
+    resetProgressWriters();
+  });
+});
+
