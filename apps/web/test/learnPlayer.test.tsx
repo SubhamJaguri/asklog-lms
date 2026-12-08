@@ -67,6 +67,26 @@ describe("Learn, a section on its own", () => {
   });
 });
 
+describe("Learn, a section on its own, before its extras", () => {
+  it("starts playing on the section's answer, while the stream and watched list are still on their way", async () => {
+    session.current = { status: "signed-out" };
+    vi.spyOn(api, "watched").mockReturnValue(new Promise(() => undefined));
+    vi.spyOn(api, "stream").mockReturnValue(new Promise(() => undefined));
+    await open("/learn?section=oct23-serverless");
+    expect(FakePlayer.made).toHaveLength(1);
+    expect(screen.getByRole("region", { name: /In this stream/ })).toBeTruthy();
+  });
+
+  it("never saves a place for a section on its own", async () => {
+    session.current = learnerA;
+    const save = vi.spyOn(api, "saveLessonPosition");
+    await open("/learn?section=oct23-serverless");
+    const player = FakePlayer.last();
+    for (const ahead of [15, 30, 45]) act(() => player.emit(STATE.PAUSED, player.time + ahead));
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
 describe("Learn, a course lesson", () => {
   it("keeps a shared moment through sign-in", async () => {
     session.current = { status: "signed-out" };
@@ -83,8 +103,9 @@ describe("Learn, a course lesson", () => {
     await open(lesson6);
 
     act(() => FakePlayer.last().emit(STATE.PAUSED, LESSON_END));
-    expect(screen.getByText("Saving your progress…")).toBeTruthy();
-    expect(screen.queryByText(/Play next in/)).toBeNull();
+    // A status, not a way on: the next lesson is offered once the save is in.
+    expect(screen.getByText("Saving your progress…").getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("link", { name: /Play next|Saving/ })).toBeNull();
 
     await act(async () => saves[0]!.fail(new Error("down")));
     expect(screen.getByText(/Could not save that this lesson is done/)).toBeTruthy();
@@ -110,7 +131,7 @@ describe("Learn, a course lesson", () => {
     expect(screen.getByRole("navigation", { name: "Course" }).textContent).toContain("5 / 13 done");
   });
 
-  it("saves the place one request at a time, keeping it until the api has it", async () => {
+  it("saves the place one request at a time, every ten seconds of play", async () => {
     session.current = learnerA;
     const saves = [later<void>(), later<void>()];
     const save = vi.spyOn(api, "saveLessonPosition").mockImplementation(() => saves[save.mock.calls.length - 1]!.promise);
@@ -119,12 +140,58 @@ describe("Learn, a course lesson", () => {
     const start = player.time;
 
     act(() => player.emit(STATE.PAUSED, start + 15));
+    await act(async () => undefined);
     act(() => player.emit(STATE.PAUSED, start + 30));
+    await act(async () => undefined);
+    // The newer place waits for the first answer.
     expect(save.mock.calls).toEqual([["lesson-6", start + 15]]);
 
-    // A refused save is not counted: the next tick tries again from where playback is.
     await act(async () => saves[0]!.fail(new Error("down")));
+    await act(async () => undefined);
+    expect(save.mock.calls).toEqual([
+      ["lesson-6", start + 15],
+      ["lesson-6", start + 30],
+    ]);
+    // Not on every tick: the next place goes ten seconds of play later.
     act(() => player.emit(STATE.PAUSED, start + 31));
-    expect(save.mock.calls.at(-1)).toEqual(["lesson-6", start + 31]);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the previous lesson's save ahead of the next lesson's", async () => {
+    session.current = learnerA;
+    const first = later<void>();
+    const save = vi.spyOn(api, "saveLessonPosition").mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
+    const page = await open(lesson6);
+    act(() => FakePlayer.last().emit(STATE.PAUSED, FakePlayer.last().time + 15));
+
+    window.history.replaceState(null, "", "/learn?course=postgres-in-production&lesson=lesson-7");
+    page.rerender(<Learn />);
+    await screen.findByRole("heading", { level: 1, name: /RLS or your own RBAC/ });
+    await act(async () => undefined);
+    const next = FakePlayer.last();
+    act(() => next.emit(STATE.PAUSED, next.time + 15));
+    expect(save.mock.calls.map(([id]) => id)).toEqual(["lesson-6"]);
+
+    await act(async () => first.settle());
+    expect(save.mock.calls.map(([id]) => id)).toEqual(["lesson-6", "lesson-7"]);
+  });
+
+  it("stays when the learner chooses Keep watching, even while done is saving", async () => {
+    session.current = learnerA;
+    const saved = later<void>();
+    vi.spyOn(api, "markLesson").mockReturnValue(saved.promise);
+    await open(lesson6);
+    act(() => FakePlayer.last().emit(STATE.PAUSED, LESSON_END));
+    act(() => screen.getByRole("button", { name: "Keep watching the stream" }).click());
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => saved.settle());
+      act(() => vi.advanceTimersByTime(5000));
+      expect(router.push).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Play next/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

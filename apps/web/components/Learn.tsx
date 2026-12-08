@@ -1,13 +1,14 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PlayerView, type PlayerData } from "@/components/player/PlayerView";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { api } from "@/lib/api";
 import { signInHref } from "@/lib/auth";
 import { lessonsOf } from "@/lib/course";
+import { progressWriter } from "@/lib/progressWriter";
 import { courseHref, lessonHref } from "@/lib/links";
 import type { Lesson, Section, SectionDetail } from "@/lib/types";
 import { useLoad, type Loaded } from "@/lib/useLoad";
@@ -17,7 +18,8 @@ import styles from "@/components/player/Player.module.css";
 type LearnData =
   | { status: "missing" }
   | { status: "signed-out"; slug: string; lessonId: string; startAt?: number }
-  | { status: "ready"; data: PlayerData };
+  /** `around`: the section whose stream, topic and watched list are read after it starts playing. */
+  | { status: "ready"; data: PlayerData; around: Section | null };
 
 /** How many sections of the same topic in other streams to offer. */
 const RELATED = 3;
@@ -29,22 +31,22 @@ function settled<T>(result: PromiseSettledResult<T>): T | null {
 
 /**
  * What is around a section: its stream's sections, its main topic in other
- * streams, and what the learner has watched. Each is read on its own, so one
- * failing leaves the others, and the section plays whatever happens to them.
- * Without the stream's list, `neighbours` (the section and the ones next to it) stand in.
+ * streams, and what the learner has watched. It is read after the section
+ * starts playing, each part on its own: a slow or failing one never holds
+ * the player, and null leaves what the player already has.
  */
-async function around(section: Section | null, neighbours: Section[] = []) {
-  const topic = section?.topics[0];
+async function around(section: Section) {
+  const topic = section.topics[0];
   const [stream, topicDetail, watched] = await Promise.allSettled([
-    section ? api.stream(section.video.id) : null,
+    api.stream(section.video.id),
     topic ? api.topic(topic.slug) : null,
     api.watched(),
   ]);
-  const others = (settled(topicDetail)?.sections ?? []).filter((s) => s.video.id !== section?.video.id).slice(0, RELATED);
+  const others = (settled(topicDetail)?.sections ?? []).filter((s) => s.video.id !== section.video.id).slice(0, RELATED);
   return {
-    streamSections: settled(stream)?.sections ?? neighbours,
+    streamSections: settled(stream)?.sections ?? null,
     related: topic && others.length > 0 ? { topic, sections: others } : undefined,
-    watched: settled(watched) ?? [],
+    watched: settled(watched),
   };
 }
 
@@ -75,8 +77,11 @@ async function loadLesson(slug: string, lessonId: string, signedIn: boolean, sta
       section: details ?? undefined,
       course: { detail: course, progress },
       startAt,
-      ...(await around(details ?? own, details ? neighboursOf(details) : own ? [own] : [])),
+      // Until the stream's list comes, the section and the ones next to it.
+      streamSections: details ? neighboursOf(details) : own ? [own] : [],
+      watched: [],
     },
+    around: details ?? own,
   };
 }
 
@@ -85,7 +90,11 @@ async function loadSection(id: string, startAt?: number): Promise<LearnData> {
   const section = await api.section(id);
   if (!section) return { status: "missing" };
   const lesson: Lesson = { kind: "section", id: section.id, title: section.title, section };
-  return { status: "ready", data: { lesson, section, startAt, ...(await around(section, neighboursOf(section))) } };
+  return {
+    status: "ready",
+    data: { lesson, section, startAt, streamSections: neighboursOf(section), watched: [] },
+    around: section,
+  };
 }
 
 /**
@@ -128,7 +137,17 @@ export function Learn() {
         : loaded.status === "ready" && loaded.data.data && loaded.data.viewerId === viewerId
           ? { status: "ready", data: loaded.data.data, retry: loaded.retry }
           : { status: "loading", retry: loaded.retry };
-  const data = state.status === "ready" && state.data.status === "ready" ? state.data.data : undefined;
+  const ready = state.status === "ready" && state.data.status === "ready" ? state.data : undefined;
+  // The extras, once the player is up; each answer belongs to one section.
+  const target = ready?.around ?? null;
+  const extras = useLoad(async () => ({ id: target?.id, value: target ? await around(target) : null }), [target?.id]);
+  const extra = extras.status === "ready" && extras.data.id === target?.id ? extras.data.value : null;
+  const data: PlayerData | undefined = ready && {
+    ...ready.data,
+    streamSections: extra?.streamSections ?? ready.data.streamSections,
+    related: extra?.related,
+    watched: extra?.watched ?? ready.data.watched,
+  };
   // Progress as the learner changes it here, over what the page loaded. It
   // belongs to one learner in one lesson: an answer that comes back after the
   // learner, course or lesson changed is dropped.
@@ -138,10 +157,14 @@ export function Learn() {
   const [changed, setChanged] = useState<{ key: string; course: NonNullable<PlayerData["course"]> }>();
   const course = changed?.key === playing ? changed.course : data?.course;
 
-  useEffect(() => setChanged(undefined), [data]);
+  // Writes for this learner in this course, one at a time; a new learner or course starts afresh.
+  const writer = useMemo(() => progressWriter(api), [viewerId, slug]);
+  useEffect(() => () => writer.close(), [writer]);
+
+  const title = ready?.data.lesson.title;
   useEffect(() => {
-    if (data) document.title = `${data.lesson.title} · asklog learn`;
-  }, [data]);
+    if (title) document.title = `${title} · asklog learn`;
+  }, [title]);
 
   if (state.status === "loading") {
     return (
@@ -198,15 +221,11 @@ export function Learn() {
     );
   }
 
-  const ready = state.data.data;
+  const playable = data!;
   const onDone = async (id: string, done: boolean): Promise<boolean> => {
     if (!course) return false;
     const key = current.current;
-    try {
-      await api.markLesson(id, done);
-    } catch {
-      return false;
-    }
+    if (!(await writer.mark(id, done))) return false;
     if (current.current !== key) return true;
     setChanged((previous) => {
       const base = previous?.key === key ? previous.course : course;
@@ -215,23 +234,16 @@ export function Learn() {
     });
     return true;
   };
-  const onPosition = async (id: string, position: number): Promise<boolean> => {
-    try {
-      await api.saveLessonPosition(id, position);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   return (
     <main>
       <PlayerView
         // A new player for each lesson or section, so its time and end state start afresh.
-        key={`${ready.course?.detail.slug ?? ""}/${ready.lesson.id}`}
-        {...ready}
+        key={`${playable.course?.detail.slug ?? ""}/${playable.lesson.id}`}
+        {...playable}
         course={course}
         onDone={onDone}
-        onPosition={onPosition}
+        // Only a course lesson has a place to save, and only for its learner.
+        onPosition={playable.course ? writer.position : undefined}
       />
     </main>
   );

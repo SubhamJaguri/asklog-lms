@@ -118,6 +118,13 @@
   font-weight: 500;
 }
 
+.endSaving {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 500;
+}
+
 .endError {
   color: #f2b8a8;
   font-size: 14px;

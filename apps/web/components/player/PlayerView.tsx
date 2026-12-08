@@ -179,22 +179,20 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
   /** Saving done or not done: `saving` while the api has not answered, `failed` when it refused. */
   const [marking, setMarking] = useState<{ done: boolean; status: "saving" | "failed" } | undefined>();
   const embed = useRef<YouTubeEmbedHandle>(null);
-  // The last place the api has acknowledged, and whether a save is on its way.
-  const lastSaved = useRef(start);
-  const saving = useRef(false);
+  // Where the place was last sent from. The writer above the player keeps
+  // saves in order; here they are only paced, so a failed one waits for the
+  // next ten seconds of play rather than retrying on every tick.
+  const lastSent = useRef(start);
+  // Set by Keep watching: the learner stays, whatever a pending save does.
+  const staying = useRef(false);
 
   const handleTime = (seconds: number) => {
     setTime(seconds);
     setFurthest((f) => Math.max(f, seconds));
-    // Save the place every ten seconds of play, one save at a time, so an older
-    // place never lands after a newer one; a failed save is tried again later.
-    if (!onPosition || saving.current || Math.abs(seconds - lastSaved.current) < 10) return;
+    if (!onPosition || Math.abs(seconds - lastSent.current) < 10) return;
     if (range.end !== null && seconds >= range.end) return;
-    saving.current = true;
-    void onPosition(lesson.id, seconds).then((ok) => {
-      saving.current = false;
-      if (ok) lastSaved.current = seconds;
-    });
+    lastSent.current = seconds;
+    void onPosition(lesson.id, seconds);
   };
 
   /** Marks the lesson done or not; true once the api has it. */
@@ -206,10 +204,10 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
     return ok;
   };
 
-  /** Reaching the end counts as done; the next one plays only once that is saved. */
+  /** Reaching the end counts as done; the next one plays only once that is saved, unless the learner stays. */
   const finish = async () => {
     if (course && !done && !(await mark(true))) return;
-    if (next) setCountdown(COUNTDOWN);
+    if (next && !staying.current) setCountdown(COUNTDOWN);
   };
 
   const handleEnded = () => {
@@ -229,6 +227,7 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
   }, [countdown, next, router]);
 
   const keepWatching = () => {
+    staying.current = true;
     setEnded(false);
     setCountdown(undefined);
     setReleased(true);
@@ -316,11 +315,13 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                         <Button variant="amber" onClick={() => void finish()}>
                           Try again
                         </Button>
+                      ) : marking?.status === "saving" ? (
+                        <p className={styles.endSaving} role="status">
+                          Saving your progress…
+                        </p>
                       ) : next ? (
                         <Button variant="amber" href={next.href}>
-                          {marking?.status === "saving"
-                            ? "Saving your progress…"
-                            : `Play next${countdown !== undefined && countdown > 0 ? ` in ${countdown}` : ""}`}
+                          Play next{countdown !== undefined && countdown > 0 ? ` in ${countdown}` : ""}
                         </Button>
                       ) : (
                         course && (
