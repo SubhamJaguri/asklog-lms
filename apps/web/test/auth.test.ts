@@ -72,20 +72,23 @@ describe("signInMethods", () => {
   it("reads which ways are on, without the session cookie", async () => {
     const on = { github: false, google: true, email: true };
     const fetch = answering(() => Response.json(on));
-    expect(await signInMethods()).toEqual(on);
+    expect(await signInMethods()).toEqual({ status: "known", methods: on });
     expect(fetch).toHaveBeenCalledWith(
       expect.stringMatching(/\/auth\/methods$/),
       expect.objectContaining({ credentials: "omit" }),
     );
   });
 
-  it("is null when the api cannot say", async () => {
+  it("is unknown when the api answers without saying", async () => {
     answering(() => Response.json({ error: "sign_in_unavailable" }, { status: 503 }));
-    expect(await signInMethods()).toBeNull();
+    expect(await signInMethods()).toEqual({ status: "unknown" });
     answering(() => Response.json({ github: "yes" }));
-    expect(await signInMethods()).toBeNull();
+    expect(await signInMethods()).toEqual({ status: "unknown" });
+  });
+
+  it("is unreachable without a connection", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
-    expect(await signInMethods()).toBeNull();
+    expect(await signInMethods()).toEqual({ status: "unreachable" });
   });
 
   it("gives up at the deadline when the api does not answer", async () => {
@@ -101,6 +104,6 @@ describe("signInMethods", () => {
     );
     const methods = signInMethods();
     await vi.advanceTimersByTimeAsync(SIGN_IN_METHODS_DEADLINE_MS);
-    expect(await methods).toBeNull();
+    expect(await methods).toEqual({ status: "unreachable" });
   });
 });

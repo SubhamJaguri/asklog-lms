@@ -21,8 +21,12 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/sign-in?next=%2Fcourses%2Fpostgres");
   magicLink.mockReset();
   social.mockReset();
-  methods.mockReset().mockResolvedValue({ github: true, google: true, email: true });
+  methods.mockReset().mockResolvedValue(known({ github: true, google: true, email: true }));
 });
+
+function known(on: { github: boolean; google: boolean; email: boolean }) {
+  return { status: "known", methods: on };
+}
 
 async function sendTo(address: string) {
   await userEvent.type(await screen.findByLabelText("Email"), address);
@@ -80,7 +84,7 @@ describe("SignIn", () => {
   });
 
   it("offers only the ways of signing in the api has on", async () => {
-    methods.mockResolvedValue({ github: false, google: false, email: true });
+    methods.mockResolvedValue(known({ github: false, google: false, email: true }));
     render(<SignIn />);
     await screen.findByLabelText("Email");
     expect(screen.queryByRole("button", { name: "Continue with GitHub" })).toBeNull();
@@ -89,7 +93,7 @@ describe("SignIn", () => {
   });
 
   it("says sign-in is not open when the api has every way off", async () => {
-    methods.mockResolvedValue({ github: false, google: false, email: false });
+    methods.mockResolvedValue(known({ github: false, google: false, email: false }));
     render(<SignIn />);
     await screen.findByRole("heading", { name: "Sign-in is not open yet" });
     expect(screen.queryByLabelText("Email")).toBeNull();
@@ -97,11 +101,24 @@ describe("SignIn", () => {
     expect(screen.getByRole("link", { name: "Back to where you were" }).getAttribute("href")).toBe("/courses/postgres");
   });
 
-  it("offers every way when the api cannot say which are on", async () => {
-    methods.mockResolvedValue(null);
+  it("offers every way when the api answers without saying which are on", async () => {
+    methods.mockResolvedValue({ status: "unknown" });
     render(<SignIn />);
     await screen.findByRole("button", { name: "Continue with GitHub" });
     expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
     expect(screen.getByLabelText("Email")).toBeTruthy();
+  });
+
+  it("says sign-in cannot be reached, and tries again", async () => {
+    methods.mockResolvedValueOnce({ status: "unreachable" });
+    render(<SignIn />);
+    await screen.findByRole("heading", { name: "Can't reach sign-in right now" });
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with GitHub" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: "Continue with GitHub" });
+    expect(methods).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("heading", { name: "Can't reach sign-in right now" })).toBeNull();
   });
 });

@@ -72,23 +72,28 @@ export function signInHref(next: string, intent?: SignInIntent): string {
 /** What the learner was doing when sign-in was asked for; it sets the page's heading. */
 export type SignInIntent = "start-course" | "mark-done";
 
-/** How long the sign-in page waits to hear which ways are on before it offers every one. */
+/** How long the sign-in page waits to hear which ways of signing in are on. */
 export const SIGN_IN_METHODS_DEADLINE_MS = 3000;
 
-/**
- * Which ways of signing in the api has on. Null when it could not be asked in
- * time: the page then offers every way, and a failed attempt says why.
- */
-export async function signInMethods(): Promise<SignInMethods | null> {
+/** What the api said about the ways of signing in. */
+export type SignInMethodsAnswer =
+  | { status: "known"; methods: SignInMethods }
+  /** It answered without saying (an api from before /auth/methods): every way is offered. */
+  | { status: "unknown" }
+  /** No answer within the deadline, or no connection at all. */
+  | { status: "unreachable" };
+
+/** Which ways of signing in the api has on, asked with a deadline so a stalled answer cannot hold the page. */
+export async function signInMethods(): Promise<SignInMethodsAnswer> {
   const abort = new AbortController();
   const deadline = setTimeout(() => abort.abort(), SIGN_IN_METHODS_DEADLINE_MS);
   try {
     const response = await fetch(API_ROOT + AUTH_METHODS_PATH, { credentials: "omit", signal: abort.signal });
-    if (!response.ok) return null;
+    if (!response.ok) return { status: "unknown" };
     const methods = signInMethodsSchema.safeParse(await response.json());
-    return methods.success ? methods.data : null;
+    return methods.success ? { status: "known", methods: methods.data } : { status: "unknown" };
   } catch {
-    return null;
+    return { status: "unreachable" };
   } finally {
     clearTimeout(deadline);
   }

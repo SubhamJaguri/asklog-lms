@@ -3,7 +3,7 @@
 import type { SignInMethods } from "@asklog-lms/contracts";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
@@ -44,7 +44,7 @@ export function describeError(code: string): string {
   }
 }
 
-/** What the page offers when the api could not say which ways are on: every one, and a failed attempt says why. */
+/** What the page offers when the api answers without saying which ways are on: every one, and a failed attempt says why. */
 const EVERY_METHOD: SignInMethods = { github: true, google: true, email: true };
 
 /** A request that never got an answer: the connection dropped or the api is unreachable. */
@@ -72,19 +72,26 @@ export function SignIn() {
     const code = params.get("error");
     return code ? describeError(code) : null;
   });
-  // Undefined while the api is asked which ways of signing in are on.
-  const [methods, setMethods] = useState<SignInMethods>();
-  useEffect(() => {
-    let live = true;
-    void signInMethods().then((on) => {
-      if (live) setMethods(on ?? EVERY_METHOD);
-    });
-    return () => {
-      live = false;
-    };
+  // Which ways of signing in are on: undefined while the api is asked, null when it could not be reached.
+  const [methods, setMethods] = useState<SignInMethods | null>();
+  const [asking, setAsking] = useState(true);
+  const askedFor = useRef(0);
+  const askForMethods = useCallback(async () => {
+    const ask = ++askedFor.current;
+    setAsking(true);
+    const answer = await signInMethods();
+    if (ask !== askedFor.current) return;
+    setAsking(false);
+    setMethods(answer.status === "known" ? answer.methods : answer.status === "unknown" ? EVERY_METHOD : null);
   }, []);
+  useEffect(() => {
+    void askForMethods();
+    return () => {
+      askedFor.current++;
+    };
+  }, [askForMethods]);
   const social = methods ? methods.github || methods.google : false;
-  const closed = methods !== undefined && !social && !methods.email;
+  const closed = methods && !social && !methods.email;
 
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -202,6 +209,16 @@ export function SignIn() {
                 </Button>
               </div>
             </div>
+          ) : methods === null ? (
+            <>
+              <h2 className={`t-h2 ${styles.title}`}>Can&apos;t reach sign-in right now</h2>
+              <p className={styles.intro}>
+                Search and every section are open without an account. Check your connection, then try again.
+              </p>
+              <Button variant="ink" block disabled={asking} onClick={() => void askForMethods()}>
+                {asking ? "Trying again…" : "Try again"}
+              </Button>
+            </>
           ) : closed ? (
             <>
               <h2 className={`t-h2 ${styles.title}`}>Sign-in is not open yet</h2>
