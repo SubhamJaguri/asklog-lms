@@ -50,6 +50,8 @@ Same names in both themes. Every screen is designed in both themes.
 | `--ink` | `#16181B` | `#ECEDE9` | Commit buttons (start, sign in) |
 | `--on-ink` | `#F6F5F1` | `#0F1113` | Text on ink |
 | `--thumb` | `#1A1E22` | `#0A0C0E` | Ground behind a thumbnail while it loads |
+| `--mark-tile` | `#16181B` | `#F6F5F1` | Logo tile: ink on light grounds, paper on dark |
+| `--mark-track` | `#2A2F34` | `#E2DFD7` | Logo progress track on its tile |
 
 ### Contrast
 
