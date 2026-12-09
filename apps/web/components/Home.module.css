@@ -252,6 +252,19 @@
   color: var(--text-3);
 }
 
+.allSections {
+  /* A 24 px target in the 11 px axis line. */
+  padding-block: 6px;
+  margin-block: -6px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.allSections:hover {
+  color: var(--text);
+}
+
 .moments {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

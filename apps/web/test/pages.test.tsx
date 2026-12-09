@@ -108,6 +108,30 @@ describe("Home's streams", () => {
     expect(within(recent).getAllByRole("listitem")).toHaveLength(4);
   });
 
+  it("keeps what loaded when reading on for recent streams fails", async () => {
+    const [first] = await api.streams({ limit: 1 });
+    const page = [{ ...first!, sectionCount: 3 }, ...Array.from({ length: 5 }, (_, i) => ({ ...first!, id: `waiting-${i}`, sectionCount: 0 }))];
+    const streams = vi
+      .spyOn(api, "streams")
+      .mockImplementation(async ({ offset = 0 }) => (offset === 0 ? page : Promise.reject(new Error("502"))));
+    render(<Home />);
+    expect(await screen.findByRole("heading", { name: "Just indexed" })).toBeTruthy();
+    expect(streams).toHaveBeenCalledWith(expect.objectContaining({ offset: 6 }));
+    expect(screen.getByRole("heading", { name: "Browse by topic" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Recent streams" })).toBeNull();
+  });
+
+  it("links the just-indexed card to every section of its stream", async () => {
+    render(<Home />);
+    const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;
+    const all = within(latest).getByRole("link", { name: /^All \d+ sections$/ });
+    const [newest] = (await api.streams({ limit: 6 })).filter((s) => s.sectionCount > 0);
+    const stream = await api.stream(newest!.id);
+    expect(all.textContent).toBe(`All ${stream!.sections.length} sections`);
+    // The player lists the whole stream beside its first section.
+    expect(all.getAttribute("href")).toBe(`/learn?section=${stream!.sections[0]!.id}`);
+  });
+
   it("draws the just-indexed ribbon as a picture, with its moments as the links", async () => {
     render(<Home />);
     const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;

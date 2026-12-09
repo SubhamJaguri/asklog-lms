@@ -319,6 +319,7 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
   const duration = stream.durationSeconds;
   const hours = (duration ?? stream.sections.at(-1)?.startSeconds ?? 0) >= 3600;
   const shown = (stream.sections.some((s) => s.isPick) ? stream.sections.filter((s) => s.isPick) : stream.sections).slice(0, 6);
+  const first = stream.sections[0];
   const highlights = stream.digest?.highlights ?? [];
   const topicNames = stream.digest?.topics.map((t) => t.name).join(" · ");
   return (
@@ -379,10 +380,17 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
                 }))}
               />
             </div>
-            <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
-              <span>0:00</span>
-              <span>{plural(stream.sections.length, "section")}</span>
-              <span>{formatTimecode(duration)}</span>
+            <div className={`${styles.latestAxis} t-mono`}>
+              <span aria-hidden="true">0:00</span>
+              {/* The player lists every section of the stream, from its first. */}
+              {first ? (
+                <SmartLink href={sectionHref(first.id)} className={styles.allSections}>
+                  All {plural(stream.sections.length, "section")}
+                </SmartLink>
+              ) : (
+                <span aria-hidden="true">{plural(stream.sections.length, "section")}</span>
+              )}
+              <span aria-hidden="true">{formatTimecode(duration)}</span>
             </div>
           </>
         )}

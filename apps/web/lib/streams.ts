@@ -32,7 +32,9 @@ export async function withSections(recent: Stream[], pageSize: number, count: nu
   const found = recent.filter((s) => s.sectionCount > 0);
   if (found.length >= count || recent.length < pageSize) return found.slice(0, count);
   for (let offset = recent.length; offset <= PAGE_OFFSET_MAX; ) {
-    const page = await api.streams({ limit: PAGE_SIZE_MAX, offset });
+    // Reading on only fills in: a page that fails keeps what was found.
+    const page = await api.streams({ limit: PAGE_SIZE_MAX, offset }).catch(() => null);
+    if (!page) break;
     found.push(...page.filter((s) => s.sectionCount > 0));
     if (found.length >= count || page.length < PAGE_SIZE_MAX) break;
     offset += page.length;
