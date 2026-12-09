@@ -51,7 +51,39 @@ async function open(url: string) {
 
 const lesson6 = "/learn?course=postgres-in-production&lesson=lesson-6";
 
+describe("Learn, a course video", () => {
+  it("names the stream it was cut from as the home page does", async () => {
+    session.current = learnerA;
+    await open("/learn?course=postgres-in-production&lesson=lesson-1");
+    const cut = screen.getByRole("heading", { name: "Where this was cut from" }).closest("section")!;
+    expect(within(cut).getByText("Stream, 23 Oct · GPT Astra + Opus 5.5")).toBeTruthy();
+    expect(cut.textContent).not.toMatch(/LIVE/);
+  });
+});
+
 describe("Learn, a section on its own", () => {
+  it("names its stream as the home page does, by date and models", async () => {
+    session.current = { status: "signed-out" };
+    await open("/learn?section=oct23-serverless");
+    const stream = screen.getAllByRole("link", { name: "Stream, 23 Oct · GPT Astra + Opus 5.5" });
+    expect(stream.length).toBeGreaterThan(0);
+    expect(stream.some((a) => a.getAttribute("href")?.startsWith("https://www.youtube.com/watch?v=pBhwsd6CHpM"))).toBe(true);
+    // Not the channel's YouTube title, which every stream shares.
+    expect(screen.queryByText(/🔴|LIVE/)).toBeNull();
+  });
+
+  it("keeps an uploaded video's own title", async () => {
+    session.current = { status: "signed-out" };
+    const section = (await api.section("oct23-serverless"))!;
+    const upload = { ...section.video, kind: "upload" as const, title: "Postgres indexes | Five examples", publishedAt: "2026-12-02T10:00:00Z" };
+    vi.spyOn(api, "section").mockResolvedValue({ ...section, video: upload });
+    await open("/learn?section=oct23-serverless");
+    expect(screen.getAllByRole("link", { name: "Postgres indexes | Five examples" }).length).toBeGreaterThan(0);
+    // The phone's back bar names it too, with its date.
+    expect(within(screen.getByRole("navigation", { name: "Back" })).getByText("Postgres indexes | Five examples · 2 Dec")).toBeTruthy();
+    expect(screen.queryByText(/Stream, 2 Dec · Five examples/)).toBeNull();
+  });
+
   it("plays for a signed-out visitor, whatever the extras do", async () => {
     session.current = { status: "signed-out" };
     vi.spyOn(api, "watched").mockRejectedValue(new Error("down"));

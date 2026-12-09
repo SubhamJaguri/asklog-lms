@@ -593,6 +593,10 @@
     grid-column: 1;
     padding-left: 24px;
     font-size: 11px;
+    /* An upload's own title can run long. */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* The count is in the line above, so only the bar shows. */
