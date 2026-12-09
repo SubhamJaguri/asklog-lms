@@ -364,36 +364,34 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
         </div>
         {/* The ribbon is the whole stream, so it needs the stream's length. It is a
             picture: a whole stream at its real proportions leaves short sections too
-            narrow to pick, so the moments below are the links. */}
+            narrow to pick, so the moments below and "All sections" are the links. */}
         {duration !== null && (
-          <>
-            <div aria-hidden="true">
-              <SegmentRibbon
-                size="sm"
-                duration={duration}
-                segments={stream.sections.map((s) => ({
-                  id: s.id,
-                  start: s.startSeconds,
-                  end: s.endSeconds ?? duration,
-                  title: s.title,
-                  state: "unwatched",
-                }))}
-              />
-            </div>
-            <div className={`${styles.latestAxis} t-mono`}>
-              <span aria-hidden="true">0:00</span>
-              {/* The player lists every section of the stream, from its first. */}
-              {first ? (
-                <SmartLink href={sectionHref(first.id)} className={styles.allSections}>
-                  All {plural(stream.sections.length, "section")}
-                </SmartLink>
-              ) : (
-                <span aria-hidden="true">{plural(stream.sections.length, "section")}</span>
-              )}
-              <span aria-hidden="true">{formatTimecode(duration)}</span>
-            </div>
-          </>
+          <div aria-hidden="true">
+            <SegmentRibbon
+              size="sm"
+              duration={duration}
+              segments={stream.sections.map((s) => ({
+                id: s.id,
+                start: s.startSeconds,
+                end: s.endSeconds ?? duration,
+                title: s.title,
+                state: "unwatched",
+              }))}
+            />
+          </div>
         )}
+        <div className={`${styles.latestAxis} ${duration === null ? styles.axisOnly : ""} t-mono`}>
+          {duration !== null && <span aria-hidden="true">0:00</span>}
+          {/* The player lists every section of the stream, from its first. */}
+          {first ? (
+            <SmartLink href={sectionHref(first.id)} className={`${styles.allSections} hit`}>
+              All {plural(stream.sections.length, "section")}
+            </SmartLink>
+          ) : (
+            <span aria-hidden="true">{plural(stream.sections.length, "section")}</span>
+          )}
+          {duration !== null && <span aria-hidden="true">{formatTimecode(duration)}</span>}
+        </div>
         <ul className={styles.moments}>
           {shown.map((s) => (
             <li key={s.id}>

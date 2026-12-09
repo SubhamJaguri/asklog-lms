@@ -252,10 +252,13 @@
   color: var(--text-3);
 }
 
+/* With no ribbon (length unknown), the link stands alone under the head. */
+.axisOnly {
+  justify-content: center;
+  margin-top: 16px;
+}
+
 .allSections {
-  /* A 24 px target in the 11 px axis line. */
-  padding-block: 6px;
-  margin-block: -6px;
   color: var(--text-2);
   text-decoration: underline;
   text-underline-offset: 3px;

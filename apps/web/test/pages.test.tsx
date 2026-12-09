@@ -132,6 +132,18 @@ describe("Home's streams", () => {
     expect(all.getAttribute("href")).toBe(`/learn?section=${stream!.sections[0]!.id}`);
   });
 
+  it("links to every section even when the stream's length is unknown", async () => {
+    const [newest] = (await api.streams({ limit: 6 })).filter((s) => s.sectionCount > 0);
+    const stream = (await api.stream(newest!.id))!;
+    vi.spyOn(api, "stream").mockResolvedValue({ ...stream, durationSeconds: null });
+    render(<Home />);
+    const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;
+    const all = within(latest).getByRole("link", { name: `All ${stream.sections.length} sections` });
+    expect(all.getAttribute("href")).toBe(`/learn?section=${stream.sections[0]!.id}`);
+    // The design's 44 px target, from the shared hit rule.
+    expect(all.classList.contains("hit")).toBe(true);
+  });
+
   it("draws the just-indexed ribbon as a picture, with its moments as the links", async () => {
     render(<Home />);
     const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;
