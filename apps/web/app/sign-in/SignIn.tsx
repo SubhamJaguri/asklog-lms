@@ -1,7 +1,7 @@
 "use client";
 
 import type { SignInMethods } from "@asklog-lms/contracts";
-import { formatDate, formatTimecode } from "@asklog-lms/design";
+import { formatTimecode, plural } from "@asklog-lms/design";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -12,7 +12,7 @@ import { SegmentRibbon, type RibbonSegment } from "@/components/ui/Ribbon";
 import { Skeleton } from "@/components/ui/States";
 import { VideoThumb } from "@/components/ui/VideoThumb";
 import { api } from "@/lib/api";
-import { streamTag } from "@/lib/course";
+import { streamName } from "@/lib/course";
 import { sectionLength } from "@/lib/sections";
 import type { Section, StreamDetail } from "@/lib/types";
 import { newestWithSections } from "@/lib/streams";
@@ -400,11 +400,9 @@ function Example() {
         <figcaption>
           {example ? (
             <>
-              <p className={`t-mono ${styles.exampleTitle}`}>{example.stream.title.split("|")[0]!.trim()}</p>
+              <p className={`t-mono ${styles.exampleTitle}`}>{streamName(example.stream)}</p>
               <p className={`t-mono ${styles.exampleMeta}`}>
-                {[streamTag(example.stream.title), formatDate(example.stream.publishedAt), formatTimecode(example.duration)]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {formatTimecode(example.duration)} · {plural(example.stream.sections.length, "section")}
               </p>
             </>
           ) : (

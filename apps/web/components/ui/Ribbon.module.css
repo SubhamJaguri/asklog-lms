@@ -80,6 +80,14 @@
   height: 12px;
 }
 
+/* The home page's overview fits a whole stream when a mouse or trackpad
+   points; on touch every segment keeps its 44 px target and the ribbon scrolls. */
+@media (pointer: fine) {
+  .small .segment {
+    min-width: 4px;
+  }
+}
+
 .hitbox {
   display: flex;
   align-items: center;

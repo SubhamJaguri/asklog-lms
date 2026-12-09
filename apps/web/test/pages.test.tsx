@@ -83,6 +83,18 @@ describe("Home's streams", () => {
     // Not the channel's YouTube title.
     expect(screen.queryByText(/Vibe coding an app like a senior engineer/)).toBeNull();
   });
+
+  it("leaves streams with no public sections out of recent streams", async () => {
+    const streams = await api.streams({ limit: 6 });
+    const [newest, waiting, ...rest] = streams;
+    vi.spyOn(api, "streams").mockResolvedValue([newest!, { ...waiting!, publishedAt: "2026-12-06T18:00:00Z", sectionCount: 0 }, ...rest]);
+    render(<Home />);
+    const recent = (await screen.findByRole("heading", { name: "Recent streams" })).closest("section")!;
+    const names = within(recent).getAllByRole("listitem").map((li) => li.textContent);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.some((n) => n?.includes("Stream, 6 Dec"))).toBe(false);
+    expect(within(recent).queryByText("0 sections")).toBeNull();
+  });
 });
 
 describe("Courses", () => {

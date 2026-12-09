@@ -48,7 +48,7 @@ async function loadHome(): Promise<HomeData> {
   ]);
   const newest = await newestWithSections(recent, RECENT);
   const latest = newest ? await api.stream(newest.id) : null;
-  return { overview, courses, progress, latest, recent: recent.filter((s) => s.id !== newest?.id).slice(0, 4), categories };
+  return { overview, courses, progress, latest, recent: recent.filter((s) => s.id !== newest?.id && s.sectionCount > 0).slice(0, 4), categories };
 }
 
 /** Search first; then the course in progress, courses, the newest stream, recent streams and topics. */
