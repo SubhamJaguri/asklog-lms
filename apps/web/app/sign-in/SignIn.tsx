@@ -1,7 +1,7 @@
 "use client";
 
 import type { SignInMethods } from "@asklog-lms/contracts";
-import { formatTimecode } from "@asklog-lms/design";
+import { formatDate, formatTimecode } from "@asklog-lms/design";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -9,7 +9,13 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
 import { SegmentRibbon, type RibbonSegment } from "@/components/ui/Ribbon";
+import { Skeleton } from "@/components/ui/States";
 import { VideoThumb } from "@/components/ui/VideoThumb";
+import { api } from "@/lib/api";
+import { streamTag } from "@/lib/course";
+import { sectionLength } from "@/lib/sections";
+import type { Section, StreamDetail } from "@/lib/types";
+import { useLoad } from "@/lib/useLoad";
 import { authClient, safeNext, signInMethods, useSession, type SignInIntent } from "@/lib/auth";
 import styles from "./SignIn.module.css";
 
@@ -337,50 +343,88 @@ export function SignIn() {
   );
 }
 
-// A real section from the catalog, on its stream's ribbon: one bright span on
-// a whole stream, as the design shows it. Its stream is the 13 Nov 2026 one;
-// the cuts are where that stream's sections start.
-const EXAMPLE = {
-  youtubeId: "TZhVaMHYnQg",
-  title: "Vibe coding an app like a senior engineer",
-  meta: "Fable 5.2 + Opus 5.5 · 13 Nov 2026 · 3:17:24",
-  duration: 11844,
-  section: {
-    start: 10231,
-    end: 10613,
-    title: "Is pg_notify scalable? Triggers, a change table and sharding",
-  },
-};
+interface ExampleData {
+  stream: StreamDetail;
+  section: Section;
+  duration: number;
+}
 
-const EXAMPLE_CUTS = [
-  0, 867, 1264, 1532, 1830, 2228, 2423, 2788, 3154, 3584, 4116, 4560, 5120, 5639, 6116, 6606, 6938, 7487, 7874, 8107,
-  8742, 9189, 9640, 10231, 10613, 11347, 11844,
-];
+/**
+ * A real section from the catalog, read when the page opens, so moderation
+ * decides what shows: the newest stream with sections, and its pick or else
+ * the section with the most topics (a break or a stream's setup has few),
+ * longest first. Null when there is none to show.
+ */
+async function loadExample(): Promise<ExampleData | null> {
+  const newest = (await api.streams({ limit: 6 })).find((s) => s.sectionCount > 0);
+  const stream = newest && (await api.stream(newest.id));
+  if (!stream || stream.sections.length === 0) return null;
+  const duration = stream.durationSeconds ?? Math.max(...stream.sections.map((s) => s.endSeconds ?? s.startSeconds));
+  const richest = [...stream.sections].sort(
+    (a, b) => b.topics.length - a.topics.length || (sectionLength(b) ?? 0) - (sectionLength(a) ?? 0),
+  )[0]!;
+  return { stream, section: stream.sections.find((s) => s.isPick) ?? richest, duration };
+}
 
-const EXAMPLE_SEGMENTS: RibbonSegment[] = EXAMPLE_CUTS.slice(0, -1).map((start, i) => ({
+/** Where the example is not read yet, or there is none: the same picture, without a real section. */
+const GENERIC_CUTS = [0, 9, 15, 24, 31, 38, 47, 55, 61, 70, 78, 86, 100];
+const GENERIC: RibbonSegment[] = GENERIC_CUTS.slice(0, -1).map((start, i) => ({
   id: String(i),
   start,
-  end: EXAMPLE_CUTS[i + 1] ?? EXAMPLE.duration,
-  title: start === EXAMPLE.section.start ? EXAMPLE.section.title : `Section ${i + 1}`,
-  state: start === EXAMPLE.section.start ? "now" : "unwatched",
+  end: GENERIC_CUTS[i + 1]!,
+  title: "",
+  state: i === 6 ? "now" : "unwatched",
 }));
 
-/** A result as the product shows it: the section's span on its stream's ribbon. */
+/** A result as the product shows it: a section's span on its stream's ribbon. */
 function Example() {
+  const state = useLoad(loadExample, []);
+  const example = state.status === "ready" ? state.data : null;
+  const segments: RibbonSegment[] = example
+    ? example.stream.sections.map((s) => ({
+        id: s.id,
+        start: s.startSeconds,
+        end: s.endSeconds ?? example.duration,
+        title: s.title,
+        state: s.id === example.section.id ? "now" : "unwatched",
+      }))
+    : GENERIC;
   return (
     <figure className={styles.example}>
       <div className={styles.exampleHead}>
-        <VideoThumb youtubeId={EXAMPLE.youtubeId} size="md" className={styles.exampleThumb} />
+        <VideoThumb youtubeId={example?.stream.externalId} size="md" className={styles.exampleThumb} />
         <figcaption>
-          <p className={`t-mono ${styles.exampleTitle}`}>{EXAMPLE.title}</p>
-          <p className={`t-mono ${styles.exampleMeta}`}>{EXAMPLE.meta}</p>
+          {example ? (
+            <>
+              <p className={`t-mono ${styles.exampleTitle}`}>{example.stream.title.split("|")[0]!.trim()}</p>
+              <p className={`t-mono ${styles.exampleMeta}`}>
+                {[streamTag(example.stream.title), formatDate(example.stream.publishedAt), formatTimecode(example.duration)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </>
+          ) : (
+            <>
+              <Skeleton width="80%" />
+              <Skeleton width="50%" />
+            </>
+          )}
         </figcaption>
       </div>
-      <SegmentRibbon duration={EXAMPLE.duration} segments={EXAMPLE_SEGMENTS} />
-      <p className={styles.exampleSection}>
-        <span className={`t-mono ${styles.examplePill}`}>{formatTimecode(EXAMPLE.section.start)}</span>
-        {EXAMPLE.section.title}
-      </p>
+      {/* A picture of the stream: the section it marks is named in the text below. */}
+      <div aria-hidden="true">
+        <SegmentRibbon duration={example?.duration ?? 100} segments={segments} />
+      </div>
+      {example ? (
+        <p className={styles.exampleSection}>
+          <span className={`t-mono ${styles.examplePill}`}>{formatTimecode(example.section.startSeconds)}</span>
+          {example.section.title}
+        </p>
+      ) : (
+        <p className={styles.exampleSection}>
+          <Skeleton width="70%" height={16} />
+        </p>
+      )}
     </figure>
   );
 }
