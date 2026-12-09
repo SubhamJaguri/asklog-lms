@@ -97,7 +97,7 @@ export function SegmentRibbon({
           return (
             <li
               key={seg.id}
-              className={styles.segment}
+              className={`${styles.segment} ${seg.href || onPlay ? "" : styles.still}`}
               style={{ flexGrow: Math.max(seg.end - seg.start, 1), flexBasis: 0 }}
             >
               {seg.state === "now" && (

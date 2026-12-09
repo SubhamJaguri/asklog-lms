@@ -66,6 +66,12 @@
   min-width: 44px;
 }
 
+/* A segment that is only a picture (no link, nothing to play) needs no touch
+   target: a whole stream fits, each section at its real place. */
+.segment.still {
+  min-width: 4px;
+}
+
 .small .segments {
   padding-top: 0;
 }

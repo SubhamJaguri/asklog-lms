@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { PAGE_OFFSET_MAX, PAGE_SIZE_MAX } from "@asklog-lms/contracts";
 import { formatDate, formatLength, formatRange, formatTimecode, formatCount, plural } from "@asklog-lms/design";
 import { SectionHeading } from "@/components/site/SectionHeading";
 import { Button } from "@/components/ui/Button";
@@ -20,6 +19,7 @@ import { popularSearches } from "@/lib/popular";
 import { categoryHref, courseHref, lessonHref, searchHref, sectionHref, topicHref } from "@/lib/links";
 import { MaybeLink, SmartLink } from "@/components/ui/SmartLink";
 import type { Category, CourseProgress, CourseSummary, Overview, Stream, StreamDetail } from "@/lib/types";
+import { newestWithSections } from "@/lib/streams";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Home.module.css";
 
@@ -38,18 +38,6 @@ const RECENT = 6;
  * The newest stream that has sections, looking past `recent` a page at a time when none of
  * them does yet: one still waiting for its transcript would show an empty ribbon.
  */
-async function newestWithSections(recent: Stream[]): Promise<Stream | undefined> {
-  const found = recent.find((s) => s.sectionCount > 0);
-  if (found || recent.length < RECENT) return found;
-  for (let offset = recent.length; offset <= PAGE_OFFSET_MAX; ) {
-    const page = await api.streams({ limit: PAGE_SIZE_MAX, offset });
-    const hit = page.find((s) => s.sectionCount > 0);
-    if (hit || page.length < PAGE_SIZE_MAX) return hit;
-    offset += page.length;
-  }
-  return undefined;
-}
-
 async function loadHome(): Promise<HomeData> {
   const [overview, courses, progress, recent, categories] = await Promise.all([
     api.overview(),
@@ -58,7 +46,7 @@ async function loadHome(): Promise<HomeData> {
     api.streams({ limit: RECENT }),
     api.categories(),
   ]);
-  const newest = await newestWithSections(recent);
+  const newest = await newestWithSections(recent, RECENT);
   const latest = newest ? await api.stream(newest.id) : null;
   return { overview, courses, progress, latest, recent: recent.filter((s) => s.id !== newest?.id).slice(0, 4), categories };
 }

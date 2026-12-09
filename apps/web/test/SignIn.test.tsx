@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignIn } from "@/app/sign-in/SignIn";
+import { api } from "@/lib/api";
 
 const magicLink = vi.fn();
 const social = vi.fn();
@@ -81,6 +82,75 @@ describe("SignIn", () => {
     expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
     expect(document.activeElement).toBe(field);
     expect(screen.getByRole("button", { name: "Email me a sign-in link" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  describe("its example", () => {
+    afterEach(() => vi.restoreAllMocks());
+    const video = { id: "v1", externalId: "yt1", kind: "live" as const, title: "Live build | Opus 5.5", publishedAt: "2026-11-13T18:00:00Z", durationSeconds: 3000 };
+    const section = (id: string, start: number, end: number, title: string, isPick = false) => ({
+      id, video, startSeconds: start, endSeconds: end, title, level: null, topics: [], isPick,
+    });
+
+    it("shows a real section the catalog serves now, its pick, at its own start", async () => {
+      vi.spyOn(api, "streams").mockResolvedValue([{ ...video, sectionCount: 2 }]);
+      vi.spyOn(api, "stream").mockResolvedValue({
+        ...video,
+        sectionCount: 2,
+        chapters: [],
+        sections: [section("a", 0, 2000, "A long warm-up"), section("b", 2000, 2400, "Is pg_notify scalable?", true)],
+      });
+      methods.mockResolvedValue(known({ github: true, google: true, email: true }));
+      render(<SignIn />);
+      const figure = screen.getByRole("figure");
+      expect(await within(figure).findByText("Is pg_notify scalable?")).toBeTruthy();
+      expect(figure.textContent).toContain("33:20");
+      // The ribbon is a picture: the section is named in the text, so its parts are hidden from screen readers.
+      expect(within(figure).queryAllByRole("img")).toHaveLength(0);
+    });
+
+    it("without a pick, shows the section with the most topics", async () => {
+      const tagged = { ...section("b", 2000, 2400, "Moving the deploy to Argo CD"), topics: [{ slug: "devops", name: "DevOps" }, { slug: "ci-cd", name: "CI CD" }] };
+      vi.spyOn(api, "streams").mockResolvedValue([{ ...video, sectionCount: 2 }]);
+      vi.spyOn(api, "stream").mockResolvedValue({
+        ...video,
+        sectionCount: 2,
+        chapters: [],
+        sections: [section("a", 0, 2000, "Wi-Fi drop and coffee break"), tagged],
+      });
+      methods.mockResolvedValue(known({ github: true, google: true, email: true }));
+      render(<SignIn />);
+      expect(await within(screen.getByRole("figure")).findByText("Moving the deploy to Argo CD")).toBeTruthy();
+    });
+
+    it("looks past recent streams that have no public sections yet", async () => {
+      const empty = Array.from({ length: 6 }, (_, i) => ({ ...video, id: `new-${i}`, sectionCount: 0 }));
+      const streams = vi
+        .spyOn(api, "streams")
+        .mockImplementation(async ({ offset = 0 }) => (offset === 0 ? empty : [{ ...video, sectionCount: 1 }]));
+      vi.spyOn(api, "stream").mockResolvedValue({
+        ...video,
+        sectionCount: 1,
+        chapters: [],
+        sections: [section("b", 2000, 2400, "Is pg_notify scalable?", true)],
+      });
+      methods.mockResolvedValue(known({ github: true, google: true, email: true }));
+      render(<SignIn />);
+      expect(await within(screen.getByRole("figure")).findByText("Is pg_notify scalable?")).toBeTruthy();
+      expect(streams).toHaveBeenCalledWith(expect.objectContaining({ offset: 6 }));
+      expect(api.stream).toHaveBeenCalledWith("v1");
+    });
+
+    it("shows a picture with no section when the catalog has none to show", async () => {
+      vi.spyOn(api, "streams").mockResolvedValue([{ ...video, sectionCount: 1 }]);
+      // Hidden by moderation since it was listed.
+      vi.spyOn(api, "stream").mockResolvedValue(null);
+      methods.mockResolvedValue(known({ github: true, google: true, email: true }));
+      render(<SignIn />);
+      await screen.findByLabelText("Email");
+      await waitFor(() => expect(api.stream).toHaveBeenCalled());
+      // No section and no time: only the bare picture.
+      expect(screen.getByRole("figure").textContent).not.toMatch(/\d/);
+    });
   });
 
   it("offers only the ways of signing in the api has on", async () => {

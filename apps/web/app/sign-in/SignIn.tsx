@@ -1,6 +1,7 @@
 "use client";
 
 import type { SignInMethods } from "@asklog-lms/contracts";
+import { formatDate, formatTimecode } from "@asklog-lms/design";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -8,7 +9,14 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Logo } from "@/components/ui/Logo";
 import { SegmentRibbon, type RibbonSegment } from "@/components/ui/Ribbon";
+import { Skeleton } from "@/components/ui/States";
 import { VideoThumb } from "@/components/ui/VideoThumb";
+import { api } from "@/lib/api";
+import { streamTag } from "@/lib/course";
+import { sectionLength } from "@/lib/sections";
+import type { Section, StreamDetail } from "@/lib/types";
+import { newestWithSections } from "@/lib/streams";
+import { useLoad } from "@/lib/useLoad";
 import { authClient, safeNext, signInMethods, useSession, type SignInIntent } from "@/lib/auth";
 import styles from "./SignIn.module.css";
 
@@ -336,45 +344,91 @@ export function SignIn() {
   );
 }
 
-// The stream and section the design shows: one bright span on a whole stream.
-const EXAMPLE = {
-  youtubeId: "pBhwsd6CHpM",
-  title: "Vibe coding an app like a senior engineer",
-  meta: "GPT Astra + Opus 5.5 · 23 Oct 2026 · 8:21:23",
-  duration: 30083,
-  section: {
-    start: 8070,
-    end: 8590,
-    title: "Why serverless runs Postgres out of connections",
-  },
-};
+interface ExampleData {
+  stream: StreamDetail;
+  section: Section;
+  duration: number;
+}
 
-const EXAMPLE_CUTS = [0, 1950, 3700, 5480, 6900, 8070, 8590, 10900, 14200, 18300, 24100, 30083];
+/**
+ * A real section from the catalog, read when the page opens, so moderation
+ * decides what shows: the newest stream with sections, and its pick or else
+ * the section with the most topics (a break or a stream's setup has few),
+ * longest first. Null when there is none to show.
+ */
+/** How many recent streams the first look covers; past them it reads on, as the home page does. */
+const EXAMPLE_PAGE = 6;
 
-const EXAMPLE_SEGMENTS: RibbonSegment[] = EXAMPLE_CUTS.slice(0, -1).map((start, i) => ({
+async function loadExample(): Promise<ExampleData | null> {
+  const newest = await newestWithSections(await api.streams({ limit: EXAMPLE_PAGE }), EXAMPLE_PAGE);
+  const stream = newest && (await api.stream(newest.id));
+  if (!stream || stream.sections.length === 0) return null;
+  const duration = stream.durationSeconds ?? Math.max(...stream.sections.map((s) => s.endSeconds ?? s.startSeconds));
+  const richest = [...stream.sections].sort(
+    (a, b) => b.topics.length - a.topics.length || (sectionLength(b) ?? 0) - (sectionLength(a) ?? 0),
+  )[0]!;
+  return { stream, section: stream.sections.find((s) => s.isPick) ?? richest, duration };
+}
+
+/** Where the example is not read yet, or there is none: the same picture, without a real section. */
+const GENERIC_CUTS = [0, 9, 15, 24, 31, 38, 47, 55, 61, 70, 78, 86, 100];
+const GENERIC: RibbonSegment[] = GENERIC_CUTS.slice(0, -1).map((start, i) => ({
   id: String(i),
   start,
-  end: EXAMPLE_CUTS[i + 1] ?? EXAMPLE.duration,
-  title: start === EXAMPLE.section.start ? EXAMPLE.section.title : `Section ${i + 1}`,
-  state: start === EXAMPLE.section.start ? "now" : "unwatched",
+  end: GENERIC_CUTS[i + 1]!,
+  title: "",
+  state: i === 6 ? "now" : "unwatched",
 }));
 
-/** A result as the product shows it: the section's span on its stream's ribbon. */
+/** A result as the product shows it: a section's span on its stream's ribbon. */
 function Example() {
+  const state = useLoad(loadExample, []);
+  const example = state.status === "ready" ? state.data : null;
+  const segments: RibbonSegment[] = example
+    ? example.stream.sections.map((s) => ({
+        id: s.id,
+        start: s.startSeconds,
+        end: s.endSeconds ?? example.duration,
+        title: s.title,
+        state: s.id === example.section.id ? "now" : "unwatched",
+      }))
+    : GENERIC;
   return (
     <figure className={styles.example}>
       <div className={styles.exampleHead}>
-        <VideoThumb youtubeId={EXAMPLE.youtubeId} size="md" className={styles.exampleThumb} />
+        <VideoThumb youtubeId={example?.stream.externalId} size="md" className={styles.exampleThumb} />
         <figcaption>
-          <p className={`t-mono ${styles.exampleTitle}`}>{EXAMPLE.title}</p>
-          <p className={`t-mono ${styles.exampleMeta}`}>{EXAMPLE.meta}</p>
+          {example ? (
+            <>
+              <p className={`t-mono ${styles.exampleTitle}`}>{example.stream.title.split("|")[0]!.trim()}</p>
+              <p className={`t-mono ${styles.exampleMeta}`}>
+                {[streamTag(example.stream.title), formatDate(example.stream.publishedAt), formatTimecode(example.duration)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </>
+          ) : (
+            <>
+              <Skeleton width="80%" />
+              <Skeleton width="50%" />
+            </>
+          )}
         </figcaption>
       </div>
-      <SegmentRibbon duration={EXAMPLE.duration} segments={EXAMPLE_SEGMENTS} />
-      <p className={styles.exampleSection}>
-        <span className={`t-mono ${styles.examplePill}`}>2:14:30</span>
-        {EXAMPLE.section.title}
-      </p>
+      {/* A picture of the stream: the section it marks is named in the text below. */}
+      <div aria-hidden="true">
+        <SegmentRibbon duration={example?.duration ?? 100} segments={segments} />
+      </div>
+      {example ? (
+        <p className={styles.exampleSection}>
+          <span className={`t-mono ${styles.examplePill}`}>{formatTimecode(example.section.startSeconds)}</span>
+          {example.section.title}
+        </p>
+      ) : (
+        <p className={styles.exampleSection}>
+          <Skeleton width="70%" height={16} />
+        </p>
+      )}
     </figure>
   );
 }
