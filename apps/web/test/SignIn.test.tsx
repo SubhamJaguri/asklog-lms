@@ -96,7 +96,6 @@ describe("SignIn", () => {
       vi.spyOn(api, "stream").mockResolvedValue({
         ...video,
         sectionCount: 2,
-        summary: "",
         chapters: [],
         sections: [section("a", 0, 2000, "A long warm-up"), section("b", 2000, 2400, "Is pg_notify scalable?", true)],
       });
@@ -115,7 +114,6 @@ describe("SignIn", () => {
       vi.spyOn(api, "stream").mockResolvedValue({
         ...video,
         sectionCount: 2,
-        summary: "",
         chapters: [],
         sections: [section("a", 0, 2000, "Wi-Fi drop and coffee break"), tagged],
       });
@@ -132,7 +130,6 @@ describe("SignIn", () => {
       vi.spyOn(api, "stream").mockResolvedValue({
         ...video,
         sectionCount: 1,
-        summary: "",
         chapters: [],
         sections: [section("b", 2000, 2400, "Is pg_notify scalable?", true)],
       });
