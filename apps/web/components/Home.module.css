@@ -219,14 +219,26 @@
   line-height: 28px;
 }
 
-.latestSummary {
+.latestHighlights {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin-top: 10px;
+  padding-left: 18px;
   font-size: 15px;
   line-height: 22px;
+  list-style: disc;
 }
 
-.latestSummary + :global(.t-mono) {
+.latestHighlights + :global(.t-mono),
+.latestTopics + :global(.t-mono) {
   margin-top: 8px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.latestTopics {
+  margin-top: 10px;
   font-size: 12px;
   font-weight: 400;
 }
@@ -280,6 +292,17 @@
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
+}
+
+/* What the stream covers, in two lines at most. */
+.recentHighlight {
+  display: -webkit-box;
+  margin-top: -8px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .recent :global(.t-mono) {

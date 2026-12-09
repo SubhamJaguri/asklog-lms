@@ -1,3 +1,4 @@
+import { formatDate } from "@asklog-lms/design";
 import type {
   CourseDetail,
   CourseModule,
@@ -154,4 +155,13 @@ export function moduleStatus(module: CourseModule, progress: LessonProgress): st
 export function streamTag(title: string): string {
   const tag = title.split("|")[1] ?? title;
   return tag.replace(/🔴|LIVE/g, "").trim();
+}
+
+/**
+ * A stream's name where the channel's titles are all alike: "Stream, 5 Dec ·
+ * Opus 5.5". What it covers comes from its digest, not its title.
+ */
+export function streamName(stream: Pick<Video, "title" | "publishedAt">): string {
+  const date = formatDate(stream.publishedAt, { short: true });
+  return [date ? `Stream, ${date}` : "Stream", streamTag(stream.title)].filter(Boolean).join(" · ");
 }

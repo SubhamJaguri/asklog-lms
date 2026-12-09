@@ -73,6 +73,18 @@ describe("Home", () => {
   });
 });
 
+describe("Home's streams", () => {
+  it("names each stream by date and models, and says what it covers from its sections", async () => {
+    render(<Home />);
+    const latest = await screen.findByRole("heading", { level: 3, name: "Stream, 5 Dec · Opus 5.5" });
+    const card = latest.parentElement!;
+    const covers = within(card).getByRole("list", { name: "Covers" });
+    expect(within(covers).getAllByRole("listitem").length).toBeGreaterThan(0);
+    // Not the channel's YouTube title.
+    expect(screen.queryByText(/Vibe coding an app like a senior engineer/)).toBeNull();
+  });
+});
+
 describe("Courses", () => {
   it("says there are no courses yet, and offers search and topics", async () => {
     vi.spyOn(api, "courses").mockResolvedValue([]);

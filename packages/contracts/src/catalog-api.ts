@@ -87,6 +87,21 @@ export const courseSummarySchema = z.object({
 });
 export type CourseSummary = z.infer<typeof courseSummarySchema>;
 
+/**
+ * What a video is about, from its own sections rather than its YouTube title
+ * and description (a channel often reuses those for every stream).
+ */
+export const videoDigestSchema = z.object({
+  /** Its most distinctive topics: on many of its sections, and on few other videos. Up to three. */
+  topics: z.array(topicRefSchema),
+  /**
+   * Titles of its longest sections on those topics, in the order they play;
+   * with no public topics yet, of its longest visible sections. Up to three.
+   */
+  highlights: z.array(z.string()),
+});
+export type VideoDigest = z.infer<typeof videoDigestSchema>;
+
 // catalog/search --------------------------------------------------------------
 
 export const searchInputSchema = z.object({
@@ -237,6 +252,7 @@ export const videoOutputSchema = z.object({
   video: videoSummarySchema.extend({
     description: z.string(),
     chapters: z.array(z.object({ title: z.string(), startSeconds: z.number(), endSeconds: z.number() })),
+    digest: videoDigestSchema,
   }),
   /** Its visible sections, in order. */
   sections: z.array(sectionSummarySchema),
@@ -285,7 +301,7 @@ export type VideosInput = z.input<typeof videosInputSchema>;
 
 export const videosOutputSchema = z.object({
   /** Visible videos, newest first, each with how many visible sections it has. */
-  videos: z.array(videoSummarySchema.extend({ sectionCount: z.number() })),
+  videos: z.array(videoSummarySchema.extend({ sectionCount: z.number(), digest: videoDigestSchema })),
   page: pageSchema,
 });
 export type VideosOutput = z.infer<typeof videosOutputSchema>;

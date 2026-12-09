@@ -213,12 +213,6 @@ export const sections: FixtureSection[] = seeds.map((s) => ({
 
 export const sectionById = (id: string) => sections.find((s) => s.id === id);
 
-export const streamSummaries: Record<string, string> = {
-  "yXexD_tbW-c":
-    "The app's invoices API, live: cursor pagination for GET /invoices without breaking ?page, then structured error codes on every 4xx response.",
-  "g8xYFPCz1gY": "A k6 load test on the app's API until Postgres runs out of connections, then pgBouncer in transaction mode.",
-};
-
 export const courses: CourseSummary[] = [
   {
     slug: "postgres-in-production",

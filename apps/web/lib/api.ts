@@ -165,7 +165,7 @@ const rpcApi: Api = {
       limit,
       ...(offset !== undefined && { offset }),
     } satisfies VideosInput);
-    return out.videos.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount }));
+    return out.videos.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount, digest: v.digest }));
   },
   categories: async () => toCategories(await call<TopicsOutput>("catalog/topics")),
   topic: async (slug) => {
