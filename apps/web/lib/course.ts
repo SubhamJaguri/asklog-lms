@@ -165,3 +165,12 @@ export function streamName(stream: Pick<Video, "title" | "publishedAt">): string
   const date = formatDate(stream.publishedAt, { short: true });
   return [date ? `Stream, ${date}` : "Stream", streamTag(stream.title)].filter(Boolean).join(" · ");
 }
+
+/**
+ * A section's source as the player names it: a live stream by its date and
+ * models, as the home page does; an upload by its own title, which tells
+ * it apart.
+ */
+export function sourceName(video: Pick<Video, "title" | "publishedAt" | "kind">): string {
+  return video.kind === "live" ? streamName(video) : video.title;
+}

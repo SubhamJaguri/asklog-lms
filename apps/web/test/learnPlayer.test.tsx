@@ -72,6 +72,18 @@ describe("Learn, a section on its own", () => {
     expect(screen.queryByText(/🔴|LIVE/)).toBeNull();
   });
 
+  it("keeps an uploaded video's own title", async () => {
+    session.current = { status: "signed-out" };
+    const section = (await api.section("oct23-serverless"))!;
+    const upload = { ...section.video, kind: "upload" as const, title: "Postgres indexes | Five examples", publishedAt: "2026-12-02T10:00:00Z" };
+    vi.spyOn(api, "section").mockResolvedValue({ ...section, video: upload });
+    await open("/learn?section=oct23-serverless");
+    expect(screen.getAllByRole("link", { name: "Postgres indexes | Five examples" }).length).toBeGreaterThan(0);
+    // The phone's back bar names it too, with its date.
+    expect(within(screen.getByRole("navigation", { name: "Back" })).getByText("Postgres indexes | Five examples · 2 Dec")).toBeTruthy();
+    expect(screen.queryByText(/Stream, 2 Dec · Five examples/)).toBeNull();
+  });
+
   it("plays for a signed-out visitor, whatever the extras do", async () => {
     session.current = { status: "signed-out" };
     vi.spyOn(api, "watched").mockRejectedValue(new Error("down"));

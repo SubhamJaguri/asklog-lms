@@ -11,7 +11,7 @@ import { Progress } from "@/components/ui/Progress";
 import { RibbonLegend, SegmentRibbon, type RibbonSegment } from "@/components/ui/Ribbon";
 import { Tag } from "@/components/ui/Tag";
 import { VideoThumb } from "@/components/ui/VideoThumb";
-import { courseStats, lessonLength, lessonRange, lessonsOf, lessonVideo, streamName, type CourseStats } from "@/lib/course";
+import { courseStats, lessonLength, lessonRange, lessonsOf, lessonVideo, sourceName, type CourseStats } from "@/lib/course";
 import { courseHref, lessonHref, sectionHref } from "@/lib/links";
 import { chapterSegments, lessonPlace, nextInStream, startTime, type LessonPlace } from "@/lib/player";
 import { sectionRange } from "@/lib/sections";
@@ -295,7 +295,8 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
               <span className={styles.courseTitle}>Search</span>
             </Link>
             <span className={`t-mono ${styles.lessonOf}`}>
-              {streamName(video)}
+              {sourceName(video)}
+              {video.kind !== "live" && video.publishedAt && ` · ${formatDate(video.publishedAt, { short: true })}`}
             </span>
           </div>
         </nav>
@@ -364,8 +365,15 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
                 {lesson.kind === "section" ? (
                   <>
                     <a className={`link ${styles.streamLink}`} href={youtubeUrl(video.externalId)} target="_blank" rel="noreferrer">
-                      {streamName(video)}
+                      {sourceName(video)}
                     </a>
+                    {/* A stream's name carries its date; an upload's title does not. */}
+                    {video.kind !== "live" && (
+                      <>
+                        <span className={`t-mono ${styles.wideOnly}`}>{formatDate(video.publishedAt)}</span>
+                        <span className={styles.narrowOnly}>· {formatDate(video.publishedAt, { short: true })}</span>
+                      </>
+                    )}
                     <a
                       className={`t-mono hit ${styles.pill}`}
                       href={youtubeUrl(video.externalId, range.start)}
@@ -596,7 +604,7 @@ function Playing({ lesson, section, streamSections, related, watched, course, st
               <a className={styles.mediaRow} href={youtubeUrl(lesson.cutFrom.externalId)} target="_blank" rel="noreferrer">
                 <VideoThumb youtubeId={lesson.cutFrom.externalId} size="md" className={styles.smallThumb} />
                 <span>
-                  <span className={styles.mediaTitle}>{streamName(lesson.cutFrom)}</span>
+                  <span className={styles.mediaTitle}>{sourceName(lesson.cutFrom)}</span>
                   {lesson.cutFrom.durationSeconds !== null && (
                     <span className={`t-mono ${styles.mediaMeta}`}>{formatTimecode(lesson.cutFrom.durationSeconds)}</span>
                   )}
