@@ -156,9 +156,10 @@ export const topicOutputSchema = z.object({
   prerequisites: z.array(topicRefSchema),
   /**
    * Every visible video with a section on the topic, newest first, with how
-   * many of its sections are on the topic (`stats.videos` of them).
+   * many of its sections are on the topic (`stats.videos` of them). Optional
+   * for clients: an api from before it was added does not send it.
    */
-  streams: z.array(videoSummarySchema.extend({ sectionCount: z.number() })),
+  streams: z.array(videoSummarySchema.extend({ sectionCount: z.number() })).optional(),
   /** "Learn it in order": sections on the topic's ladder, first to last. */
   ladder: z.array(sectionSummarySchema),
   /** The topic's visible sections, newest video first: one page of them (`stats.sections` in all). */

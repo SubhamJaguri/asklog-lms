@@ -92,6 +92,23 @@ describe("catalog answers for the pages", () => {
     expect(topic.category).toBeNull();
   });
 
+  it("builds the strip from the page's sections when an older api sends no streams", () => {
+    const out: TopicOutput = {
+      topic: { slug: "pg", name: "Postgres", description: null, aliases: [], category: null, parent: null },
+      stats: { sections: 3, videos: 2, totalSeconds: 180, lastCoveredAt: null },
+      prerequisites: [],
+      ladder: [],
+      sections: [wireSection("a", "old", "2026-10-01T00:00:00Z"), wireSection("b", "new", "2026-11-01T00:00:00Z"), wireSection("c", "old", "2026-10-01T00:00:00Z")],
+      sectionsPage: { limit: 50, offset: 0, hasMore: false },
+      related: [],
+      courses: [],
+    };
+    expect(toTopic(out).streams.map((s) => [s.id, s.sectionCount])).toEqual([
+      ["new", 1],
+      ["old", 2],
+    ]);
+  });
+
   it("turns catalog/course into lessons, unavailable ones without their source", () => {
     const video = wireSection("s", "stream-1", "2026-11-02T16:00:00Z").video;
     const lesson = { position: 1, unavailableReason: null, startSeconds: null, endSeconds: null, sectionId: null, video: null };

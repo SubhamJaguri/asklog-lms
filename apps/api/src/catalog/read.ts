@@ -263,7 +263,7 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
     sql`exists (select 1 from ${sectionTopics} where ${sectionTopics.sectionId} = ${sections.id} and ${sectionTopics.topicId} = ${topic.id} and ${sectionTopics.status} = 'approved')`,
   );
 
-  const [parent, prerequisites, ladderRows, sectionRows, [stats], related, courseIds, streamRows] = await Promise.all([
+  const [parent, prerequisites, ladderRows, sectionRows, related, courseIds, streamRows] = await Promise.all([
     topic.parentId
       ? db()
           .select({ slug: topics.slug, name: topics.name })
@@ -286,16 +286,6 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
       .orderBy(sql`${videos.publishedAt} desc nulls last`, asc(sections.startSeconds), asc(sections.id))
       .limit(input.limit)
       .offset(input.offset),
-    db()
-      .select({
-        sections: count(),
-        videos: sql<number>`count(distinct ${videos.id})::int`,
-        totalSeconds: sql<number>`coalesce(sum(greatest(coalesce(${sections.endSeconds}, ${videos.durationSeconds}) - ${sections.startSeconds}, 0)), 0)::int`,
-        lastCoveredAt: sql<Date | null>`max(${videos.publishedAt})`.mapWith((value) => (value ? new Date(value) : null)),
-      })
-      .from(sections)
-      .innerJoin(videos, eq(videos.id, sections.videoId))
-      .where(tagged),
     relatedTopics(topic.id),
     db()
       .selectDistinct({ id: courseModules.courseId })
@@ -303,15 +293,29 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
       .innerJoin(courseModules, eq(courseModules.id, lessons.moduleId))
       .innerJoin(sectionTopics, and(eq(sectionTopics.sectionId, lessons.sectionId), eq(sectionTopics.topicId, topic.id)))
       .where(eq(sectionTopics.status, "approved")),
-    // Every stream behind the topic, not only those of the first page of sections.
+    // Every stream behind the topic, not only those of the first page of
+    // sections. The topic's stats are summed from these rows, so they always
+    // agree: as many streams as `stats.videos`, their counts adding up to `stats.sections`.
     db()
-      .select({ ...videoColumns, sectionCount: count() })
+      .select({
+        ...videoColumns,
+        sectionCount: count(),
+        seconds: sql<number>`coalesce(sum(greatest(coalesce(${sections.endSeconds}, ${videos.durationSeconds}) - ${sections.startSeconds}, 0)), 0)::int`,
+      })
       .from(sections)
       .innerJoin(videos, eq(videos.id, sections.videoId))
       .where(tagged)
       .groupBy(videos.id)
       .orderBy(sql`${videos.publishedAt} desc nulls last`, asc(videos.id)),
   ]);
+
+  const stats = {
+    sections: streamRows.reduce((n, row) => n + row.sectionCount, 0),
+    videos: streamRows.length,
+    totalSeconds: streamRows.reduce((n, row) => n + row.seconds, 0),
+    // Newest first, so the first dated stream is the newest.
+    lastCoveredAt: streamRows.find((row) => row.publishedAt !== null)?.publishedAt ?? null,
+  };
 
   const [ladder, sectionList, courseList] = await Promise.all([
     withTopics(ladderRows),
@@ -328,20 +332,15 @@ export async function getTopic(input: z.output<typeof topicInputSchema>): Promis
       category: topic.categorySlug && topic.categoryName ? { slug: topic.categorySlug, name: topic.categoryName } : null,
       parent,
     },
-    stats: {
-      sections: stats?.sections ?? 0,
-      videos: stats?.videos ?? 0,
-      totalSeconds: stats?.totalSeconds ?? 0,
-      lastCoveredAt: iso(stats?.lastCoveredAt ?? null),
-    },
+    stats: { ...stats, lastCoveredAt: iso(stats.lastCoveredAt) },
     prerequisites,
-    streams: streamRows.map(({ sectionCount, ...video }) => ({ ...toVideo(video), sectionCount })),
+    streams: streamRows.map(({ sectionCount, seconds: _seconds, ...video }) => ({ ...toVideo(video), sectionCount })),
     ladder,
     sections: sectionList,
     sectionsPage: {
       limit: input.limit,
       offset: input.offset,
-      hasMore: input.offset + sectionRows.length < (stats?.sections ?? 0) && nextPageReachable(input),
+      hasMore: input.offset + sectionRows.length < stats.sections && nextPageReachable(input),
     },
     related,
     courses: courseList,

@@ -196,11 +196,13 @@ describe("catalog/topics and catalog/topic", () => {
     try {
       const out = await ok<TopicOutput>("topic", { slug: "kubernetes", limit: 1 });
       expect(out.sections).toHaveLength(1);
-      expect(out.streams.map((v) => [v.externalId, v.sectionCount])).toEqual([
+      expect(out.streams!.map((v) => [v.externalId, v.sectionCount])).toEqual([
         ["sample00002", 1],
         ["sample00001", 2],
       ]);
       expect(out.streams).toHaveLength(out.stats.videos);
+      // Read together, so they always agree.
+      expect(out.streams!.reduce((n, v) => n + v.sectionCount, 0)).toBe(out.stats.sections);
     } finally {
       await db().delete(sectionTopics).where(and(eq(sectionTopics.sectionId, clients!.id), eq(sectionTopics.topicId, kubernetes!.id)));
     }
