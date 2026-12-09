@@ -519,13 +519,14 @@ const DIGEST_SIZE = 3;
  * N videos have tagged sections and n of them have the topic: a topic on
  * nearly every video ("Live Q&A") weighs little, one particular to this video
  * a lot. Its highlights are its longest sections on its top topics, in the
- * order they play.
+ * order they play; a video whose sections have no public topics yet (their
+ * tags still under review) takes its longest visible sections instead.
  */
 async function videoDigests(videoIds: string[]): Promise<Map<string, VideoDigest>> {
   const digests = new Map<string, VideoDigest>(videoIds.map((id) => [id, { topics: [], highlights: [] }]));
   if (videoIds.length === 0) return digests;
   const visibleTag = and(sectionVisible, topicTagVisible);
-  const [spread, [total], rows] = await Promise.all([
+  const [spread, [total], rows, own] = await Promise.all([
     db()
       .select({ slug: topics.slug, videos: sql<number>`count(distinct ${videos.id})::int` })
       .from(sectionTopics)
@@ -556,6 +557,18 @@ async function videoDigests(videoIds: string[]): Promise<Map<string, VideoDigest
       .innerJoin(videos, eq(videos.id, sections.videoId))
       .innerJoin(topics, eq(topics.id, sectionTopics.topicId))
       .where(and(visibleTag, inArray(sections.videoId, videoIds))),
+    // Every visible section of these videos, tagged or not, for highlights.
+    db()
+      .select({
+        videoId: sections.videoId,
+        sectionId: sections.id,
+        title: sections.title,
+        startSeconds: sections.startSeconds,
+        seconds: sql<number>`greatest(coalesce(${sections.endSeconds}, ${videos.durationSeconds}, ${sections.startSeconds}) - ${sections.startSeconds}, 0)::int`,
+      })
+      .from(sections)
+      .innerJoin(videos, eq(videos.id, sections.videoId))
+      .where(and(sectionVisible, inArray(sections.videoId, videoIds))),
   ]);
   const videosWith = new Map(spread.map((t) => [t.slug, t.videos]));
   const all = total?.videos ?? 0;
@@ -572,10 +585,11 @@ async function videoDigests(videoIds: string[]): Promise<Map<string, VideoDigest
       .sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name))
       .slice(0, DIGEST_SIZE);
     const chosen = new Set(top.map((t) => t.slug));
-    const bySection = new Map<string, { title: string; startSeconds: number; seconds: number }>();
-    for (const row of mine) if (chosen.has(row.slug)) bySection.set(row.sectionId, row);
+    const onTopics = new Set(mine.filter((row) => chosen.has(row.slug)).map((row) => row.sectionId));
+    // With no public topics, every visible section is a candidate.
+    const candidates = own.filter((row) => row.videoId === videoId && (onTopics.size === 0 || onTopics.has(row.sectionId)));
     digest.topics = top.map(({ slug, name }) => ({ slug, name }));
-    digest.highlights = [...bySection.values()]
+    digest.highlights = candidates
       .sort((a, b) => b.seconds - a.seconds || a.startSeconds - b.startSeconds)
       .slice(0, DIGEST_SIZE)
       .sort((a, b) => a.startSeconds - b.startSeconds)

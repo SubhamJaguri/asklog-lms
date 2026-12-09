@@ -162,5 +162,6 @@ export function streamTag(title: string): string {
  * Opus 5.5". What it covers comes from its digest, not its title.
  */
 export function streamName(stream: Pick<Video, "title" | "publishedAt">): string {
-  return [`Stream, ${formatDate(stream.publishedAt, { short: true })}`, streamTag(stream.title)].filter(Boolean).join(" · ");
+  const date = formatDate(stream.publishedAt, { short: true });
+  return [date ? `Stream, ${date}` : "Stream", streamTag(stream.title)].filter(Boolean).join(" · ");
 }

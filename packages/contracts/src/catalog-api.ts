@@ -94,7 +94,10 @@ export type CourseSummary = z.infer<typeof courseSummarySchema>;
 export const videoDigestSchema = z.object({
   /** Its most distinctive topics: on many of its sections, and on few other videos. Up to three. */
   topics: z.array(topicRefSchema),
-  /** Titles of its longest sections on those topics, in the order they play. Up to three. */
+  /**
+   * Titles of its longest sections on those topics, in the order they play;
+   * with no public topics yet, of its longest visible sections. Up to three.
+   */
   highlights: z.array(z.string()),
 });
 export type VideoDigest = z.infer<typeof videoDigestSchema>;

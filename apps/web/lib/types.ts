@@ -115,7 +115,7 @@ export interface CourseProgress {
 export interface StreamDigest {
   /** Its most distinctive topics, up to three. */
   topics: TopicRef[];
-  /** Titles of its longest sections on those topics, in the order they play; up to three. */
+  /** Titles of its longest sections on those topics (or, with none yet, of all its sections), in play order; up to three. */
   highlights: string[];
 }
 

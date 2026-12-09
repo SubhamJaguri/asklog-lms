@@ -16,7 +16,7 @@ import type {
   VideoOutput,
   VideosOutput,
 } from "@asklog-lms/contracts";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../scripts/sample-data.js";
 import { createApp } from "../src/app.js";
@@ -517,6 +517,26 @@ describe("catalog/stats and catalog/videos", () => {
 
     const one = await ok<VideoOutput>("video", { id: k3s.id });
     expect(one.video.digest).toEqual(k3s.digest);
+  });
+
+  it("still names highlights for a stream whose tags are all under review", async () => {
+    const [k3s] = await db().select({ id: videos.id }).from(videos).where(eq(videos.externalId, "sample00001"));
+    const own = await db().select({ id: sections.id }).from(sections).where(eq(sections.videoId, k3s!.id));
+    const tags = await db().select().from(sectionTopics).where(inArray(sectionTopics.sectionId, own.map((s) => s.id)));
+    await db().update(sectionTopics).set({ status: "proposed" }).where(inArray(sectionTopics.sectionId, own.map((s) => s.id)));
+    try {
+      const { videos: list } = await ok<VideosOutput>("videos", { kind: "live" });
+      const digest = list.find((v) => v.externalId === "sample00001")!.digest;
+      expect(digest.topics).toEqual([]);
+      expect(digest.highlights).toEqual(["Installing k3s on an arm64 server", "Argo CD sync: pulling the deploy branch"]);
+    } finally {
+      for (const tag of tags) {
+        await db()
+          .update(sectionTopics)
+          .set({ status: tag.status })
+          .where(and(eq(sectionTopics.sectionId, tag.sectionId), eq(sectionTopics.topicId, tag.topicId)));
+      }
+    }
   });
 
   it("weighs a topic by how few videos share it", async () => {

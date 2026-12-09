@@ -6,6 +6,7 @@ import {
   lessonState,
   moduleStatus,
   sourceStreams,
+  streamName,
   streamTag,
   upNext,
 } from "@/lib/course";
@@ -120,5 +121,15 @@ describe("moduleStatus", () => {
 describe("streamTag", () => {
   it("keeps the models after the bar", () => {
     expect(streamTag("Vibe coding an app like a senior engineer | Opus 5.5 🔴 LIVE")).toBe("Opus 5.5");
+  });
+});
+
+describe("streamName", () => {
+  const title = "Vibe coding an app like a senior engineer | Opus 5.5 🔴 LIVE";
+  it("names a stream by its date and models", () => {
+    expect(streamName({ title, publishedAt: "2026-12-05T16:00:00Z" })).toBe("Stream, 5 Dec · Opus 5.5");
+  });
+  it("leaves the date out when it is not known", () => {
+    expect(streamName({ title, publishedAt: null })).toBe("Stream · Opus 5.5");
   });
 });
