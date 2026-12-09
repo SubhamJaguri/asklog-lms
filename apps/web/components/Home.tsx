@@ -19,7 +19,7 @@ import { popularSearches } from "@/lib/popular";
 import { categoryHref, courseHref, lessonHref, searchHref, sectionHref, topicHref } from "@/lib/links";
 import { MaybeLink, SmartLink } from "@/components/ui/SmartLink";
 import type { Category, CourseProgress, CourseSummary, Overview, Stream, StreamDetail } from "@/lib/types";
-import { newestWithSections } from "@/lib/streams";
+import { withSections } from "@/lib/streams";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Home.module.css";
 
@@ -33,10 +33,12 @@ interface HomeData {
 }
 
 const RECENT = 6;
+/** Recent streams shown, after the one just indexed. */
+const RECENT_SHOWN = 4;
 
 /**
- * The newest stream that has sections, looking past `recent` a page at a time when none of
- * them does yet: one still waiting for its transcript would show an empty ribbon.
+ * The newest streams that have sections, looking past `recent` a page at a time when too few
+ * of them do yet: one still waiting for its transcript would show an empty ribbon or card.
  */
 async function loadHome(): Promise<HomeData> {
   const [overview, courses, progress, recent, categories] = await Promise.all([
@@ -46,9 +48,9 @@ async function loadHome(): Promise<HomeData> {
     api.streams({ limit: RECENT }),
     api.categories(),
   ]);
-  const newest = await newestWithSections(recent, RECENT);
+  const [newest, ...others] = await withSections(recent, RECENT, 1 + RECENT_SHOWN);
   const latest = newest ? await api.stream(newest.id) : null;
-  return { overview, courses, progress, latest, recent: recent.filter((s) => s.id !== newest?.id && s.sectionCount > 0).slice(0, 4), categories };
+  return { overview, courses, progress, latest, recent: others, categories };
 }
 
 /** Search first; then the course in progress, courses, the newest stream, recent streams and topics. */
@@ -359,21 +361,24 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
             )}
           </div>
         </div>
-        {/* The ribbon is the whole stream, so it needs the stream's length. */}
+        {/* The ribbon is the whole stream, so it needs the stream's length. It is a
+            picture: a whole stream at its real proportions leaves short sections too
+            narrow to pick, so the moments below are the links. */}
         {duration !== null && (
           <>
-            <SegmentRibbon
-              size="sm"
-              duration={duration}
-              segments={stream.sections.map((s) => ({
-                id: s.id,
-                start: s.startSeconds,
-                end: s.endSeconds ?? duration,
-                title: s.title,
-                state: "unwatched",
-                href: sectionHref(s.id),
-              }))}
-            />
+            <div aria-hidden="true">
+              <SegmentRibbon
+                size="sm"
+                duration={duration}
+                segments={stream.sections.map((s) => ({
+                  id: s.id,
+                  start: s.startSeconds,
+                  end: s.endSeconds ?? duration,
+                  title: s.title,
+                  state: "unwatched",
+                }))}
+              />
+            </div>
             <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
               <span>0:00</span>
               <span>{plural(stream.sections.length, "section")}</span>

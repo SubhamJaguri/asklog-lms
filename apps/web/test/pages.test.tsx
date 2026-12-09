@@ -95,6 +95,27 @@ describe("Home's streams", () => {
     expect(names.some((n) => n?.includes("Stream, 6 Dec"))).toBe(false);
     expect(within(recent).queryByText("0 sections")).toBeNull();
   });
+
+  it("fills recent streams from the next page when the first has too few with sections", async () => {
+    const [first] = await api.streams({ limit: 1 });
+    const waiting = Array.from({ length: 6 }, (_, i) => ({ ...first!, id: `waiting-${i}`, sectionCount: 0 }));
+    // The first is opened as just indexed; the rest only need cards.
+    const later = [first!, ...Array.from({ length: 4 }, (_, i) => ({ ...first!, id: `later-${i}` }))].map((s) => ({ ...s, sectionCount: 3 }));
+    const streams = vi.spyOn(api, "streams").mockImplementation(async ({ offset = 0 }) => (offset === 0 ? waiting : later));
+    render(<Home />);
+    const recent = (await screen.findByRole("heading", { name: "Recent streams" })).closest("section")!;
+    expect(streams).toHaveBeenCalledWith(expect.objectContaining({ offset: 6 }));
+    expect(within(recent).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("draws the just-indexed ribbon as a picture, with its moments as the links", async () => {
+    render(<Home />);
+    const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;
+    // A whole stream at its real proportions leaves short sections too narrow to pick.
+    expect(within(latest).queryAllByRole("link", { name: /^Section \d+,/ })).toHaveLength(0);
+    expect(within(latest).queryAllByRole("img", { name: /^Section \d+,/ })).toHaveLength(0);
+    expect(within(latest).getAllByRole("link").some((a) => a.getAttribute("href")?.startsWith("/learn?section="))).toBe(true);
+  });
 });
 
 describe("Courses", () => {
