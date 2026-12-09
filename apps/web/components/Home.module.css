@@ -252,6 +252,22 @@
   color: var(--text-3);
 }
 
+/* With no ribbon (length unknown), the link stands alone under the head. */
+.axisOnly {
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.allSections {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.allSections:hover {
+  color: var(--text);
+}
+
 .moments {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

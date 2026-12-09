@@ -104,6 +104,9 @@ describe("SignIn", () => {
       const figure = screen.getByRole("figure");
       expect(await within(figure).findByText("Is pg_notify scalable?")).toBeTruthy();
       expect(figure.textContent).toContain("33:20");
+      // Named the way the home page names a stream, not by the channel's alike titles.
+      expect(within(figure).getByText("Stream, 13 Nov · Opus 5.5")).toBeTruthy();
+      expect(figure.textContent).not.toContain("Live build");
       // The ribbon is a picture: the section is named in the text, so its parts are hidden from screen readers.
       expect(within(figure).queryAllByRole("img")).toHaveLength(0);
     });

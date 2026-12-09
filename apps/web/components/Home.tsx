@@ -19,7 +19,7 @@ import { popularSearches } from "@/lib/popular";
 import { categoryHref, courseHref, lessonHref, searchHref, sectionHref, topicHref } from "@/lib/links";
 import { MaybeLink, SmartLink } from "@/components/ui/SmartLink";
 import type { Category, CourseProgress, CourseSummary, Overview, Stream, StreamDetail } from "@/lib/types";
-import { newestWithSections } from "@/lib/streams";
+import { withSections } from "@/lib/streams";
 import { useLoad } from "@/lib/useLoad";
 import styles from "./Home.module.css";
 
@@ -33,10 +33,12 @@ interface HomeData {
 }
 
 const RECENT = 6;
+/** Recent streams shown, after the one just indexed. */
+const RECENT_SHOWN = 4;
 
 /**
- * The newest stream that has sections, looking past `recent` a page at a time when none of
- * them does yet: one still waiting for its transcript would show an empty ribbon.
+ * The newest streams that have sections, looking past `recent` a page at a time when too few
+ * of them do yet: one still waiting for its transcript would show an empty ribbon or card.
  */
 async function loadHome(): Promise<HomeData> {
   const [overview, courses, progress, recent, categories] = await Promise.all([
@@ -46,9 +48,9 @@ async function loadHome(): Promise<HomeData> {
     api.streams({ limit: RECENT }),
     api.categories(),
   ]);
-  const newest = await newestWithSections(recent, RECENT);
+  const [newest, ...others] = await withSections(recent, RECENT, 1 + RECENT_SHOWN);
   const latest = newest ? await api.stream(newest.id) : null;
-  return { overview, courses, progress, latest, recent: recent.filter((s) => s.id !== newest?.id).slice(0, 4), categories };
+  return { overview, courses, progress, latest, recent: others, categories };
 }
 
 /** Search first; then the course in progress, courses, the newest stream, recent streams and topics. */
@@ -317,6 +319,7 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
   const duration = stream.durationSeconds;
   const hours = (duration ?? stream.sections.at(-1)?.startSeconds ?? 0) >= 3600;
   const shown = (stream.sections.some((s) => s.isPick) ? stream.sections.filter((s) => s.isPick) : stream.sections).slice(0, 6);
+  const first = stream.sections[0];
   const highlights = stream.digest?.highlights ?? [];
   const topicNames = stream.digest?.topics.map((t) => t.name).join(" · ");
   return (
@@ -359,9 +362,11 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
             )}
           </div>
         </div>
-        {/* The ribbon is the whole stream, so it needs the stream's length. */}
+        {/* The ribbon is the whole stream, so it needs the stream's length. It is a
+            picture: a whole stream at its real proportions leaves short sections too
+            narrow to pick, so the moments below and "All sections" are the links. */}
         {duration !== null && (
-          <>
+          <div aria-hidden="true">
             <SegmentRibbon
               size="sm"
               duration={duration}
@@ -371,16 +376,22 @@ function JustIndexed({ stream }: { stream: StreamDetail }) {
                 end: s.endSeconds ?? duration,
                 title: s.title,
                 state: "unwatched",
-                href: sectionHref(s.id),
               }))}
             />
-            <div className={`${styles.latestAxis} t-mono`} aria-hidden="true">
-              <span>0:00</span>
-              <span>{plural(stream.sections.length, "section")}</span>
-              <span>{formatTimecode(duration)}</span>
-            </div>
-          </>
+          </div>
         )}
+        <div className={`${styles.latestAxis} ${duration === null ? styles.axisOnly : ""} t-mono`}>
+          {duration !== null && <span aria-hidden="true">0:00</span>}
+          {/* The player lists every section of the stream, from its first. */}
+          {first ? (
+            <SmartLink href={sectionHref(first.id)} className={`${styles.allSections} hit`}>
+              All {plural(stream.sections.length, "section")}
+            </SmartLink>
+          ) : (
+            <span aria-hidden="true">{plural(stream.sections.length, "section")}</span>
+          )}
+          {duration !== null && <span aria-hidden="true">{formatTimecode(duration)}</span>}
+        </div>
         <ul className={styles.moments}>
           {shown.map((s) => (
             <li key={s.id}>

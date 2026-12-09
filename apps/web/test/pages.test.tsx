@@ -83,6 +83,75 @@ describe("Home's streams", () => {
     // Not the channel's YouTube title.
     expect(screen.queryByText(/Vibe coding an app like a senior engineer/)).toBeNull();
   });
+
+  it("leaves streams with no public sections out of recent streams", async () => {
+    const streams = await api.streams({ limit: 6 });
+    const [newest, waiting, ...rest] = streams;
+    vi.spyOn(api, "streams").mockResolvedValue([newest!, { ...waiting!, publishedAt: "2026-12-06T18:00:00Z", sectionCount: 0 }, ...rest]);
+    render(<Home />);
+    const recent = (await screen.findByRole("heading", { name: "Recent streams" })).closest("section")!;
+    const names = within(recent).getAllByRole("listitem").map((li) => li.textContent);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.some((n) => n?.includes("Stream, 6 Dec"))).toBe(false);
+    expect(within(recent).queryByText("0 sections")).toBeNull();
+  });
+
+  it("fills recent streams from the next page when the first has too few with sections", async () => {
+    const [first] = await api.streams({ limit: 1 });
+    const waiting = Array.from({ length: 6 }, (_, i) => ({ ...first!, id: `waiting-${i}`, sectionCount: 0 }));
+    // The first is opened as just indexed; the rest only need cards.
+    const later = [first!, ...Array.from({ length: 4 }, (_, i) => ({ ...first!, id: `later-${i}` }))].map((s) => ({ ...s, sectionCount: 3 }));
+    const streams = vi.spyOn(api, "streams").mockImplementation(async ({ offset = 0 }) => (offset === 0 ? waiting : later));
+    render(<Home />);
+    const recent = (await screen.findByRole("heading", { name: "Recent streams" })).closest("section")!;
+    expect(streams).toHaveBeenCalledWith(expect.objectContaining({ offset: 6 }));
+    expect(within(recent).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("keeps what loaded when reading on for recent streams fails", async () => {
+    const [first] = await api.streams({ limit: 1 });
+    const page = [{ ...first!, sectionCount: 3 }, ...Array.from({ length: 5 }, (_, i) => ({ ...first!, id: `waiting-${i}`, sectionCount: 0 }))];
+    const streams = vi
+      .spyOn(api, "streams")
+      .mockImplementation(async ({ offset = 0 }) => (offset === 0 ? page : Promise.reject(new Error("502"))));
+    render(<Home />);
+    expect(await screen.findByRole("heading", { name: "Just indexed" })).toBeTruthy();
+    expect(streams).toHaveBeenCalledWith(expect.objectContaining({ offset: 6 }));
+    expect(screen.getByRole("heading", { name: "Browse by topic" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Recent streams" })).toBeNull();
+  });
+
+  it("links the just-indexed card to every section of its stream", async () => {
+    render(<Home />);
+    const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;
+    const all = within(latest).getByRole("link", { name: /^All \d+ sections$/ });
+    const [newest] = (await api.streams({ limit: 6 })).filter((s) => s.sectionCount > 0);
+    const stream = await api.stream(newest!.id);
+    expect(all.textContent).toBe(`All ${stream!.sections.length} sections`);
+    // The player lists the whole stream beside its first section.
+    expect(all.getAttribute("href")).toBe(`/learn?section=${stream!.sections[0]!.id}`);
+  });
+
+  it("links to every section even when the stream's length is unknown", async () => {
+    const [newest] = (await api.streams({ limit: 6 })).filter((s) => s.sectionCount > 0);
+    const stream = (await api.stream(newest!.id))!;
+    vi.spyOn(api, "stream").mockResolvedValue({ ...stream, durationSeconds: null });
+    render(<Home />);
+    const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;
+    const all = within(latest).getByRole("link", { name: `All ${stream.sections.length} sections` });
+    expect(all.getAttribute("href")).toBe(`/learn?section=${stream.sections[0]!.id}`);
+    // The design's 44 px target, from the shared hit rule.
+    expect(all.classList.contains("hit")).toBe(true);
+  });
+
+  it("draws the just-indexed ribbon as a picture, with its moments as the links", async () => {
+    render(<Home />);
+    const latest = (await screen.findByRole("heading", { name: "Just indexed" })).closest("section")!;
+    // A whole stream at its real proportions leaves short sections too narrow to pick.
+    expect(within(latest).queryAllByRole("link", { name: /^Section \d+,/ })).toHaveLength(0);
+    expect(within(latest).queryAllByRole("img", { name: /^Section \d+,/ })).toHaveLength(0);
+    expect(within(latest).getAllByRole("link").some((a) => a.getAttribute("href")?.startsWith("/learn?section="))).toBe(true);
+  });
 });
 
 describe("Courses", () => {
