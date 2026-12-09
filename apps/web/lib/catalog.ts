@@ -224,6 +224,7 @@ export function ladderStages(sections: Section[]): LadderStep[] {
 }
 
 /** The streams among a topic's sections, newest first, with how many of those sections each holds. */
+/** The streams behind a page of sections: what an api from before `streams` leaves the strip with. */
 function streamsOf(sections: Section[]): Stream[] {
   const byVideo = new Map<string, Stream>();
   for (const s of sections) {
@@ -252,7 +253,8 @@ export function toTopic(out: TopicOutput): TopicDetail {
     related: out.related,
     streamCount: out.stats.videos,
     lastCoveredAt: out.stats.lastCoveredAt,
-    streams: streamsOf(sections),
+    // Every stream behind the topic; an older api sends none, so the page's own sections stand in.
+    streams: out.streams?.map((v) => ({ ...toVideo(v), sectionCount: v.sectionCount })) ?? streamsOf(sections),
     ladder: ladderStages(out.ladder.map(toSection)),
     sections,
     sectionsNextOffset: nextOffset(out.sectionsPage, out.sections.length),
