@@ -124,6 +124,25 @@ describe("SignIn", () => {
       expect(await within(screen.getByRole("figure")).findByText("Moving the deploy to Argo CD")).toBeTruthy();
     });
 
+    it("looks past recent streams that have no public sections yet", async () => {
+      const empty = Array.from({ length: 6 }, (_, i) => ({ ...video, id: `new-${i}`, sectionCount: 0 }));
+      const streams = vi
+        .spyOn(api, "streams")
+        .mockImplementation(async ({ offset = 0 }) => (offset === 0 ? empty : [{ ...video, sectionCount: 1 }]));
+      vi.spyOn(api, "stream").mockResolvedValue({
+        ...video,
+        sectionCount: 1,
+        summary: "",
+        chapters: [],
+        sections: [section("b", 2000, 2400, "Is pg_notify scalable?", true)],
+      });
+      methods.mockResolvedValue(known({ github: true, google: true, email: true }));
+      render(<SignIn />);
+      expect(await within(screen.getByRole("figure")).findByText("Is pg_notify scalable?")).toBeTruthy();
+      expect(streams).toHaveBeenCalledWith(expect.objectContaining({ offset: 6 }));
+      expect(api.stream).toHaveBeenCalledWith("v1");
+    });
+
     it("shows a picture with no section when the catalog has none to show", async () => {
       vi.spyOn(api, "streams").mockResolvedValue([{ ...video, sectionCount: 1 }]);
       // Hidden by moderation since it was listed.

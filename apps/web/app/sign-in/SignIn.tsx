@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import { streamTag } from "@/lib/course";
 import { sectionLength } from "@/lib/sections";
 import type { Section, StreamDetail } from "@/lib/types";
+import { newestWithSections } from "@/lib/streams";
 import { useLoad } from "@/lib/useLoad";
 import { authClient, safeNext, signInMethods, useSession, type SignInIntent } from "@/lib/auth";
 import styles from "./SignIn.module.css";
@@ -355,8 +356,11 @@ interface ExampleData {
  * the section with the most topics (a break or a stream's setup has few),
  * longest first. Null when there is none to show.
  */
+/** How many recent streams the first look covers; past them it reads on, as the home page does. */
+const EXAMPLE_PAGE = 6;
+
 async function loadExample(): Promise<ExampleData | null> {
-  const newest = (await api.streams({ limit: 6 })).find((s) => s.sectionCount > 0);
+  const newest = await newestWithSections(await api.streams({ limit: EXAMPLE_PAGE }), EXAMPLE_PAGE);
   const stream = newest && (await api.stream(newest.id));
   if (!stream || stream.sections.length === 0) return null;
   const duration = stream.durationSeconds ?? Math.max(...stream.sections.map((s) => s.endSeconds ?? s.startSeconds));
